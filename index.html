@@ -6,25 +6,25 @@
 <title>Installer le favori Moore - Outils</title>
 <style>
   :root {
-    --navy: #1B2A4A;
-    --navy-2: #2C3E66;
-    --ink: #1F2937;
-    --muted: #5B6475;
-    --line: #D9DEE7;
-    --bg: #F4F6F9;
+    --fonce: #370D25;
+    --prune: #672B47;
+    --ink: #370D25;
+    --muted: #707070;
+    --line: #E2E2E2;
+    --bg: #F5F5F5;
     --card: #FFFFFF;
-    --accent: #C8102E;
+    --accent: #861E35;
     --ok: #1E7D32;
     --warn-bg: #FFF7E6;
     --warn: #B45309;
-    --saisie: #E9ECEF;
+    --saisie: #F6DFDF;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   }
-  header { background: var(--navy); color: #fff; padding: 22px 16px; }
+  header { background: var(--fonce); color: #fff; padding: 22px 16px; }
   .wrap { max-width: 820px; margin: 0 auto; padding: 0 16px; }
   header .wrap { padding: 0; }
   header .firm { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .75; }
@@ -36,35 +36,35 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 8px;
     padding: 20px 22px; margin-bottom: 16px;
   }
-  .card > h2 { margin: 0 0 8px; font-size: 17px; color: var(--navy); }
-  .card > h3 { margin: 14px 0 6px; font-size: 15px; color: var(--navy-2); }
+  .card > h2 { margin: 0 0 8px; font-size: 17px; color: var(--fonce); }
+  .card > h3 { margin: 14px 0 6px; font-size: 15px; color: var(--prune); }
   .card > p { margin: 0 0 8px; }
   .step { display: flex; gap: 16px; align-items: flex-start; }
   .step > div:last-child { min-width: 0; flex: 1; }
   li, td, p { overflow-wrap: anywhere; }
   .num {
-    flex: 0 0 34px; height: 34px; border-radius: 50%; background: var(--navy); color: #fff;
+    flex: 0 0 34px; height: 34px; border-radius: 50%; background: var(--fonce); color: #fff;
     display: flex; align-items: center; justify-content: center; font-weight: 700;
   }
-  .step h2 { margin: 4px 0 6px; font-size: 17px; color: var(--navy); }
+  .step h2 { margin: 4px 0 6px; font-size: 17px; color: var(--fonce); }
   .step p { margin: 0 0 8px; }
   kbd {
     display: inline-block; padding: 1px 7px; border: 1px solid var(--line); border-bottom-width: 2px;
-    border-radius: 4px; background: #FAFBFC; font: 600 13px/1.5 Consolas, monospace;
+    border-radius: 4px; background: #F5F5F5; font: 600 13px/1.5 Consolas, monospace;
   }
-  code { background: #EEF2F8; padding: 1px 5px; border-radius: 4px; font: 13px Consolas, monospace; }
+  code { background: #F5F5F5; padding: 1px 5px; border-radius: 4px; font: 13px Consolas, monospace; }
 
   /* Choix du navigateur */
   .nav-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-  .nav-choice .label { font-weight: 600; color: var(--navy); }
+  .nav-choice .label { font-weight: 600; color: var(--fonce); }
   .nav-choice .reco { flex-basis: 100%; font-size: 13px; color: var(--muted); }
-  .seg { display: inline-flex; border: 1px solid var(--navy); border-radius: 7px; overflow: hidden; }
+  .seg { display: inline-flex; border: 1px solid var(--fonce); border-radius: 7px; overflow: hidden; }
   .seg button {
     font: 600 14px/1 inherit; font-family: inherit; padding: 9px 16px; cursor: pointer;
-    background: #fff; color: var(--navy); border: 0; border-left: 1px solid var(--navy);
+    background: #fff; color: var(--fonce); border: 0; border-left: 1px solid var(--fonce);
   }
   .seg button:first-child { border-left: 0; }
-  .seg button[aria-selected="true"] { background: var(--navy); color: #fff; }
+  .seg button[aria-selected="true"] { background: var(--fonce); color: #fff; }
   .detect { font-size: 13px; color: var(--muted); }
 
   /* Affichage des consignes selon le navigateur choisi */
@@ -74,22 +74,22 @@
 
   .bookmarklet {
     display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 6px;
-    padding: 10px 18px; border-radius: 6px; background: var(--navy); color: #fff;
-    font-weight: 600; text-decoration: none; cursor: grab; border: 2px dashed #8FA3C8;
+    padding: 10px 18px; border-radius: 6px; background: var(--fonce); color: #fff;
+    font-weight: 600; text-decoration: none; cursor: grab; border: 2px dashed #C88292;
   }
   .bookmarklet:active { cursor: grabbing; }
   .bookmarklet svg { width: 18px; height: 18px; }
   .hint { font-size: 13px; color: var(--muted); }
   .alt { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
-  .alt h3 { margin: 0 0 6px; font-size: 14px; color: var(--navy-2); }
+  .alt h3 { margin: 0 0 6px; font-size: 14px; color: var(--prune); }
   ol.small, ul.small { margin: 6px 0 0; padding-left: 20px; }
   ol.small li, ul.small li { margin-bottom: 4px; }
   button.copy {
     font: 600 14px/1 inherit; font-family: inherit; padding: 9px 14px; border-radius: 6px; cursor: pointer;
-    background: #fff; color: var(--navy); border: 1px solid var(--navy);
+    background: #fff; color: var(--fonce); border: 1px solid var(--fonce);
   }
-  button.copy:hover { background: #EEF2F8; }
-  button.copy.primary { background: var(--navy); color: #fff; }
+  button.copy:hover { background: #F5F5F5; }
+  button.copy.primary { background: var(--fonce); color: #fff; }
   .msg { display: inline-block; margin-left: 10px; font-size: 13px; font-weight: 600; }
   .msg[hidden] { display: none; }
   .msg.ok { color: var(--ok); }
@@ -99,19 +99,19 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .two > div, .box { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
   .box { margin-top: 16px; }
-  .two h3, .box h3 { margin: 0 0 4px; font-size: 15px; color: var(--navy); }
+  .two h3, .box h3 { margin: 0 0 4px; font-size: 15px; color: var(--fonce); }
   .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-weight: 600; font-size: 13px; white-space: nowrap; }
-  .p-ok { background: #E8F5EE; color: #1E7B4F; } .p-ko { background: #FDF1F1; color: #C00000; } .p-warn { background: var(--warn-bg); color: var(--warn); }
-  .tag { display: inline-block; margin-top: 3px; padding: 0 7px; border-radius: 9px; font-size: 12px; background: #EEF2F8; color: var(--navy-2); }
-  .saisie { background: var(--saisie); border: 1px solid #C9CFD6; padding: 0 6px; border-radius: 3px; }
+  .p-ok { background: #E8F5EE; color: #1E7B4F; } .p-ko { background: #FAD3D1; color: #E2231A; } .p-warn { background: var(--warn-bg); color: var(--warn); }
+  .tag { display: inline-block; margin-top: 3px; padding: 0 7px; border-radius: 9px; font-size: 12px; background: #F5F5F5; color: var(--prune); }
+  .saisie { background: var(--saisie); border: 1px solid #C6C6C6; padding: 0 6px; border-radius: 3px; }
   .callout {
-    border-left: 4px solid var(--accent); background: #FDF3F4; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 16px;
+    border-left: 4px solid var(--accent); background: #FAD3D1; padding: 12px 16px; border-radius: 0 6px 6px 0; margin-bottom: 16px;
   }
   .callout strong { color: var(--accent); }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--navy); font-weight: 600; background: #F7F9FC; }
-  details { margin-top: 4px; } summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+  th { color: var(--fonce); font-weight: 600; background: #F5F5F5; }
+  details { margin-top: 4px; } summary { cursor: pointer; font-weight: 600; color: var(--fonce); }
   textarea { width: 100%; min-height: 320px; margin-top: 10px; font: 12px/1.45 Consolas, monospace; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 0 16px 28px; }
   @media (max-width: 560px) {
@@ -124,8 +124,8 @@
   .etat-code { display: inline-block; margin-top: 2px; font-size: 13px; font-weight: 600; }
   .etat-code.ok { color: var(--ok); }
   .etat-code.ko { color: var(--accent); }
-  .bookmarklet[aria-disabled="true"] { background: #9AA3B5; border-color: #C9CFD6; cursor: not-allowed; }
-  pre.json { white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; font: 12px/1.45 Consolas, monospace; background: #F7F9FC; border: 1px solid var(--line); border-radius: 6px; padding: 10px; max-height: 260px; overflow: auto; }
+  .bookmarklet[aria-disabled="true"] { background: #A9A9A9; border-color: #C6C6C6; cursor: not-allowed; }
+  pre.json { white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; font: 12px/1.45 Consolas, monospace; background: #F5F5F5; border: 1px solid var(--line); border-radius: 6px; padding: 10px; max-height: 260px; overflow: auto; }
   body[data-outil="odoo"] [data-o]:not([data-o~="odoo"]),
   body[data-outil="mmf"] [data-o]:not([data-o~="mmf"]) { display: none; }
 </style>
@@ -225,7 +225,7 @@
         <li><strong>Extraits de banque (relevés joints dans Odoo, extrait Excel par mois)</strong> : contrôler la période (proposée : le dernier mois terminé ; raccourcis « dernier mois », « dernier trimestre », « dernier exercice clôturé », « exercice en cours ») et les <strong>journaux de banque</strong> (tous cochés), puis cliquer sur <strong>Télécharger les extraits (ZIP)</strong>.</li>
         <li><strong>Contacts : doublons et non utilisés (fusion, archivage)</strong> : choisir <strong>Doublons</strong> (critères n° de TVA, nom, e-mail) ou <strong>Contacts non utilisés</strong>, puis cliquer sur <strong>Simulation (classeur Excel)</strong> : rien n'est modifié. Après lecture du classeur, le bouton <strong>Fusionner</strong> ou <strong>Archiver</strong> apparaît sous le résultat : confirmation, puis mot à taper (FUSIONNER, ARCHIVER). Il faut le droit Odoo « Administration : Droits d'accès ».</li>
         <li><strong>Liste de vos bases Odoo</strong> (raccourcis du ruban Excel) : ouvrir la page <em>Mes bases Odoo</em> d'odoo.com (bouton « Mes bases Odoo » du ruban Moore - Outils), puis cliquer sur <span data-b="chrome edge">le favori</span><span data-b="firefox">le marque-page</span> : la liste complète de vos bases est téléchargée et le complément Excel ajoute celles qui manquent à la liste des raccourcis, avec leur code DIA quand il est retrouvé.</li>
-        <li>Les fichiers arrivent dans <strong>Téléchargements</strong><span data-b="firefox"> (selon vos réglages, Firefox peut demander où les enregistrer)</span>. Dans Excel, cliquer ensuite sur le bouton du ruban Moore - Outils indiqué à la fin du téléchargement : <strong>Compléter depuis DIA</strong>, <strong>Ranger</strong> (postes ouverts, grand livre des comptes) ou <strong>Tableau d'amortissements</strong>. Excel range le fichier dans le dossier du client ; les concordances sont complétées depuis DIA (code du dossier, profession, relation client, senior), le tableau d'amortissements reprend les % prof et % fisc de l'an passé (tableau Moore ou tableau déductible de BOB), le grand livre et les classeurs Postes ouverts sont rangés avec leur fiche du dossier complétée depuis DIA. Compléter ensuite les cellules <span class="saisie">grises</span> des concordances.</li>
+        <li>Les fichiers arrivent dans <strong>Téléchargements</strong><span data-b="firefox"> (selon vos réglages, Firefox peut demander où les enregistrer)</span>. Dans Excel, cliquer ensuite sur le bouton du ruban Moore - Outils indiqué à la fin du téléchargement : <strong>Compléter depuis DIA</strong>, <strong>Ranger</strong> (postes ouverts, grand livre des comptes) ou <strong>Tableau d'amortissements</strong>. Excel range le fichier dans le dossier du client ; les concordances sont complétées depuis DIA (code du dossier, profession, relation client, senior), le tableau d'amortissements reprend les % prof et % fisc de l'an passé (tableau Moore ou tableau déductible de BOB), le grand livre et les classeurs Postes ouverts sont rangés avec leur fiche du dossier complétée depuis DIA. Compléter ensuite les cellules <span class="saisie">roses</span> des concordances.</li>
       </ol>
       <p class="hint">Fichiers : <strong>&lt;AAAA-MM&gt; - Concordance TVA - &lt;société&gt;.xlsx</strong> (trimestriel : <strong>&lt;AAAA-nTR&gt; - …</strong>), <strong>&lt;AAAA-MM&gt; - Concordance salaires - &lt;société&gt;.xlsx</strong>, <strong>&lt;AAAA-MM-JJ&gt; - Postes ouverts clients - &lt;société&gt;.xlsx</strong> et <strong>&lt;AAAA-MM-JJ&gt; - Postes ouverts fournisseurs - &lt;société&gt;.xlsx</strong>, <strong>&lt;AAAA&gt; - Tableau d'amortissements - &lt;société&gt;.xlsx</strong> (exercice décalé : <strong>&lt;AAAA-MM&gt; - …</strong>), <strong>&lt;AAAA&gt; - Grand livre - &lt;société&gt;.xlsx</strong> (période finissant ailleurs qu'au 31/12 : <strong>&lt;AAAA-MM&gt; - …</strong>), <strong>&lt;AAAA-MM-JJ&gt; - Regularisations - &lt;société&gt;.xlsx</strong>, <strong>&lt;période&gt; - Documents clients et fournisseurs - &lt;société&gt;.zip</strong> (période : <strong>&lt;AAAA-nTR&gt;</strong>, <strong>&lt;AAAA-MM&gt;</strong>, <strong>&lt;AAAA&gt;</strong>, sinon les deux dates), <strong>&lt;période&gt; - Extraits de banque - &lt;société&gt;.zip</strong>, <strong>&lt;AAAA-MM-JJ&gt; - Doublons des contacts - &lt;société&gt;.xlsx</strong>, <strong>&lt;AAAA-MM-JJ&gt; - Contacts non utilisés - &lt;société&gt;.xlsx</strong> (résultats : <strong>Fusion des contacts</strong>, <strong>Archivage des contacts</strong>) ; liste des bases : <strong>bases_odoo_&lt;AAAAMMJJ&gt;.txt</strong>.</p>
     </div>
@@ -238,10 +238,10 @@
         <h3>Concordance CA / TVA</h3>
         <ul class="small">
           <li>Tableaux du modèle Moore du cabinet, mis en page comme les fichiers GL partenaires : logo, titre, fiche du dossier (DOSSIER / DATES / PROFESSION / RELATION CLIENT, complétée depuis DIA par Excel) et bandeau de chiffres clés (déclaré, comptabilité, différence, écart résiduel, statut).</li>
-          <li><strong>Suivant déclaration TVA</strong> : cases 00 à 49 par période, lues dans le rapport TVA Odoo recalculé. Si la déclaration déposée diffère ou si le rapport est vide (cases grises : dossier repris, ventes en OD ; statut en orange), on encode directement les montants Intervat ; l'écart vs Odoo et le statut Odoo (verrouillée, soumise…) s'affichent à droite.</li>
+          <li><strong>Suivant déclaration TVA</strong> : cases 00 à 49 par période, lues dans le rapport TVA Odoo recalculé. Si la déclaration déposée diffère ou si le rapport est vide (cases roses : dossier repris, ventes en OD ; statut en orange), on encode directement les montants Intervat ; l'écart vs Odoo et le statut Odoo (verrouillée, soumise…) s'affichent à droite.</li>
           <li><strong>Suivant comptabilité</strong> : tous les comptes de produits mouvementés, colonne <strong>Incl.</strong> O/N.</li>
           <li><strong>Différence</strong> puis justifications : FAE (404), NCAE (444100) et produits à reporter (493) d'ouverture et de clôture, lignes « Odoo » (ventes sans case, cases TVA sur autres comptes), lignes libres ; écart résiduel et statut.</li>
-          <li><strong>Tableau comparatif</strong> N / N-1 (delta en vert si le CA augmente, en rouge s'il diminue), le même que celui des concordances BOB, WinBooks et manuelles d'Excel (3.10.1) : les périodes terminées à l'extraction et leur Total (mêmes périodes en N et en N-1) ; sous le Total, les périodes pas encore terminées (montant N, sans delta) et, en situation, les périodes restantes de N-1 ; puis toujours le total de l'année N-1, seul. Pas de delta pour une période sans déclaration en N, ni tant que le N-1 de la période est vide (absent d'Odoo : cellule grise à encoder) ; delta du Total dès que les déclarations N et les N-1 comparés sont tous là. <strong>Remarques - Comparaison X-1</strong> : cinq lignes à remplir une par une (plus de bloc fusionné ; 3.10.2 : de même pour les Remarques de la concordance des rémunérations).</li>
+          <li><strong>Tableau comparatif</strong> N / N-1 (delta en vert si le CA augmente, en rouge s'il diminue), le même que celui des concordances BOB, WinBooks et manuelles d'Excel (3.10.1) : les périodes terminées à l'extraction et leur Total (mêmes périodes en N et en N-1) ; sous le Total, les périodes pas encore terminées (montant N, sans delta) et, en situation, les périodes restantes de N-1 ; puis toujours le total de l'année N-1, seul. Pas de delta pour une période sans déclaration en N, ni tant que le N-1 de la période est vide (absent d'Odoo : cellule rose à encoder) ; delta du Total dès que les déclarations N et les N-1 comparés sont tous là. <strong>Remarques - Comparaison X-1</strong> : cinq lignes à remplir une par une (plus de bloc fusionné ; 3.10.2 : de même pour les Remarques de la concordance des rémunérations).</li>
         </ul>
       </div>
       <div>
@@ -269,7 +269,7 @@
       <h3>Tableau d'amortissements</h3>
       <ul class="small">
         <li>Le rapport Odoo <strong>« Tableau d'amortissement »</strong> (application Immobilisations), tout déplié et regroupé par compte, mis en forme comme les tableaux de BOB : onglet <strong>100 %</strong> (montants comptables : immobilisés, amortissements et valeur nette, par compte et au total).</li>
-        <li>Onglet <strong>Déductible</strong> : <strong>% prof</strong> et <strong>% fisc</strong> par immobilisation (cellules <span class="saisie">grises</span>) ; amortissable, amortissements et valeur nette déductibles calculés comme BOB (arrondis au cent colonne par colonne, totaux sur les montants exacts). % fisc proposé quand le libellé de l'immobilisation ou du compte indique la DNA (voitures : « DNA 35,57 % » → 64,43 %).</li>
+        <li>Onglet <strong>Déductible</strong> : <strong>% prof</strong> et <strong>% fisc</strong> par immobilisation (cellules <span class="saisie">roses</span>) ; amortissable, amortissements et valeur nette déductibles calculés comme BOB (arrondis au cent colonne par colonne, totaux sur les montants exacts). % fisc proposé quand le libellé de l'immobilisation ou du compte indique la DNA (voitures : « DNA 35,57 % » → 64,43 %).</li>
         <li>Code BOB repris en tête du nom de l'immobilisation dans Odoo (« 000004 - Peugeot 5008 », ou « [000004] Peugeot 5008 » comme le nomme la reprise BOB vers Odoo de Moore - Outils). Onglets <strong>Contrôles</strong> (totaux par compte = Odoo, brouillons, DNA proposées) et <strong>Extraction</strong>.</li>
       </ul>
     </div>
@@ -277,12 +277,12 @@
       <h3>Grand livre des comptes</h3>
       <ul class="small">
         <li>Onglet <strong>Balance</strong> : comptes par classe du PCMN, <strong>solde au début</strong>, débit, crédit, <strong>solde à la fin</strong>, <strong>N-1</strong> (même période de l'exercice précédent) et écart. Débit et crédit sont des formules sur l'onglet Écritures. Soldes au début calculés comme Odoo : comptes de bilan, toutes les écritures antérieures ; comptes de résultat, depuis le début de l'exercice ; résultat antérieur non affecté sur le premier compte de type « résultat non affecté » (Odoo 19, plan belge : 691000 ; 999999 s'il n'y en a pas). L'écriture d'ouverture d'Odoo datée du premier jour est reprise dans les soldes au début. Soldes au début additionnés par Odoo : rapide même avec des années d'historique.</li>
-        <li>N-1 absent d'Odoo (dossier repris de BOB, Winbooks…) : colonne N-1 en cellules <span class="saisie">grises</span>, à encoder ; l'écart se recalcule.</li>
+        <li>N-1 absent d'Odoo (dossier repris de BOB, Winbooks…) : colonne N-1 en cellules <span class="saisie">roses</span>, à encoder ; l'écart se recalcule.</li>
         <li>Onglet <strong>Écritures</strong> : groupées par compte, comme les grands livres partenaires : la ligne du compte (nombre d'écritures, débit et crédit de la période, solde à la fin), puis le solde au début et les écritures (date, journal, pièce, partenaire, libellé, référence, lettrage, débit, crédit). Comptes fermés à l'ouverture du fichier : <strong>+ / −</strong> dans la marge pour ouvrir ou fermer un compte, <strong>1 / 2</strong> en haut de la marge pour tout fermer ou tout ouvrir. Filtre sur chaque colonne ; en tête, le total des écritures affichées. Centralisation (cochée par défaut) : clients, fournisseurs (détail : grands livres partenaires) et TVA 411000, 451000 (liste modifiable) en une ligne par mois et par journal, dans les onglets Écritures et Non lettré.</li>
         <li>Onglet <strong>Non lettré</strong> : le grand livre sans les écritures lettrées, groupé par compte comme l'onglet Écritures. Comptes lettrables (clients, fournisseurs, attentes, virements internes…) : écritures non lettrées à la date de fin, même d'avant la période. Autres comptes (classes 6 et 7, banques, TVA…) : solde au début et écritures de la période. Total de chaque compte = solde de la balance (écart en orange). Lettrage apprécié à la date de fin : une facture de décembre payée en janvier y figure, avec la date de son lettrage (« Soldé le »).</li>
         <li>Onglet <strong>Mensuel 6-7</strong> : charges et produits mois par mois ; mois sans écriture d'un compte récurrent (loyer, leasing, salaires…) en orange.</li>
         <li>Onglet <strong>Contrôles</strong> : équilibre de la balance (formules), écritures = extraction, non lettré : total de chaque compte = solde de la balance, période sur deux exercices, brouillons, résultat non affecté, comptes d'attente et comptes techniques d'Odoo (attente bancaire, paiements en transit, virements internes), soldes de sens inhabituel (caisse ou banque créditrice, clients créditeurs, fournisseurs débiteurs, TVA, stocks, charges, produits, compte courant débiteur), clients / fournisseurs sans partenaire, doublons possibles de factures, mois sans écriture.</li>
-        <li><strong>Questions au client</strong> : colonne <span class="saisie">grise</span> dans la balance (solde d'un compte), dans les écritures et dans le non lettré ; le bouton « Version client » du ruban Moore - Outils crée la copie à envoyer au client, sans les remarques internes.</li>
+        <li><strong>Questions au client</strong> : colonne <span class="saisie">rose</span> dans la balance (solde d'un compte), dans les écritures et dans le non lettré ; le bouton « Version client » du ruban Moore - Outils crée la copie à envoyer au client, sans les remarques internes.</li>
       </ul>
     </div>
     <div class="box">
@@ -343,7 +343,7 @@
       <tr><td><span class="pill p-ok">Concordant</span></td><td>Différence inférieure au seuil (1 € par défaut, modifiable dans le paramétrage).</td></tr>
       <tr><td><span class="pill p-ok">Écart justifié</span></td><td>La différence est entièrement expliquée par les justifications retenues.</td></tr>
       <tr><td><span class="pill p-ko">Écart à justifier</span></td><td>Il reste un écart résiduel : voir Détail par période, Écritures et Contrôles.</td></tr>
-      <tr><td><span class="pill p-warn">À compléter</span></td><td>TVA : rapport Odoo vide sur une période (cases grises) sans déclaration encodée. Rémunérations : documents sociaux pas encore encodés.</td></tr>
+      <tr><td><span class="pill p-warn">À compléter</span></td><td>TVA : rapport Odoo vide sur une période (cases roses) sans déclaration encodée. Rémunérations : documents sociaux pas encore encodés.</td></tr>
     </table>
   </section>
 
@@ -356,8 +356,8 @@
       <tr><td>Pas le droit d'exporter dans cette base<br><span class="tag">Grands livres</span></td><td>Demander à l'administrateur de la base le droit « Accès à la fonction d'export ».</td></tr>
       <tr><td>Des écritures ont changé pendant la lecture<br><span class="tag">Concordances</span></td><td>Quelqu'un encode dans le dossier. Relancez un peu plus tard.</td></tr>
       <tr><td>Rapport TVA belge : 0 ou 2 rapport(s)…<br><span class="tag">Concordances</span></td><td>La base n'a pas le rapport TVA belge standard (ou en a une copie). La concordance rémunérations est quand même générée. Prévenir Queenie.</td></tr>
-      <tr><td>Fichier TVA « À compléter »<br><span class="tag">Concordances</span></td><td>Le rapport Odoo est vide pour certaines périodes (historique repris, ventes en OD) : encodez la déclaration déposée dans les cases grises du tableau « Suivant déclaration TVA ».</td></tr>
-      <tr><td>Fiche du dossier non complétée dans Excel<br><span class="tag">Concordances</span></td><td>Le complément Excel « Moore - Outils » retrouve le dossier dans DIA par le n° d'entreprise (n° TVA de la société dans Odoo) : vérifier ce n° TVA dans Odoo et que le complément est actif, ou compléter les cellules grises à la main.</td></tr>
+      <tr><td>Fichier TVA « À compléter »<br><span class="tag">Concordances</span></td><td>Le rapport Odoo est vide pour certaines périodes (historique repris, ventes en OD) : encodez la déclaration déposée dans les cases roses du tableau « Suivant déclaration TVA ».</td></tr>
+      <tr><td>Fiche du dossier non complétée dans Excel<br><span class="tag">Concordances</span></td><td>Le complément Excel « Moore - Outils » retrouve le dossier dans DIA par le n° d'entreprise (n° TVA de la société dans Odoo) : vérifier ce n° TVA dans Odoo et que le complément est actif, ou compléter les cellules roses à la main.</td></tr>
       <tr><td>Écriture(s) en brouillon non reprises<br><span class="tag">Concordances</span></td><td>Des écritures de produits ou de salaires ne sont pas comptabilisées : les comptabiliser ou les supprimer, puis relancer.</td></tr>
       <tr><td>Une concordance « non générée »<br><span class="tag">Concordances</span></td><td>Cliquer sur <em>Copier le détail technique</em> dans la fenêtre et l'envoyer à Queenie. L'autre concordance est générée normalement.</td></tr>
       <tr><td>Date(s) invalide(s) laissée(s) vide(s)<br><span class="tag">Grands livres</span></td><td>Une date de la pièce indiquée est mal saisie dans Odoo (souvent l'année). Le fichier reste utilisable : la macro prend la date de facture. Corriger la date dans Odoo, puis refaire l'export.</td></tr>
@@ -369,14 +369,14 @@
       <tr><td>Écart avec les totaux d'Odoo : voir l'onglet Contrôles<br><span class="tag">Amortissements</span></td><td>Le tableau ne retrouve pas un total du rapport Odoo : ne pas l'utiliser tel quel, prévenir Queenie avec le fichier.</td></tr>
       <tr><td>Comptes : « … » non compris<br><span class="tag">Grand livre des comptes</span></td><td>Le filtre accepte des débuts de comptes séparés par des virgules (<em>6, 7</em>) et des intervalles (<em>550000-559999</em>). Vide = tous les comptes.</td></tr>
       <tr><td>Aucun solde ni mouvement pour les comptes choisis<br><span class="tag">Grand livre des comptes</span></td><td>Vérifier la période, le filtre des comptes et la société active.</td></tr>
-      <tr><td>N-1 à encoder (cellules grises)<br><span class="tag">Grand livre des comptes</span></td><td>Le dossier n'était pas (ou pas entièrement) dans Odoo pendant la période N-1 : encoder les soldes N-1 dans la colonne grise de la balance (BOB, Winbooks…) ; l'écart se recalcule.</td></tr>
+      <tr><td>N-1 à encoder (cellules roses)<br><span class="tag">Grand livre des comptes</span></td><td>Le dossier n'était pas (ou pas entièrement) dans Odoo pendant la période N-1 : encoder les soldes N-1 dans la colonne rose de la balance (BOB, Winbooks…) ; l'écart se recalcule.</td></tr>
       <tr><td>Contrôle « Écritures du fichier = extraction Odoo » : Modifié<br><span class="tag">Grand livre des comptes</span></td><td>Des lignes de l'onglet Écritures ont été supprimées ou leurs montants changés : refaire le grand livre avec le favori.</td></tr>
       <tr><td>Pièce « sans document » (orange dans l'index)<br><span class="tag">Documents</span></td><td>Odoo n'a ni PDF ni pièce jointe pour cette pièce (le favori ne crée pas le PDF d'une facture). Facture client : vérifier la facture dans Odoo, puis relancer si besoin. Facture fournisseur : document à joindre dans Odoo ou à demander au client.</td></tr>
       <tr><td>Erreur de téléchargement (onglet Contrôles de l'index)<br><span class="tag">Documents</span></td><td>Session Odoo expirée, document supprimé ou accès refusé : se reconnecter à Odoo et relancer le favori.</td></tr>
       <tr><td>Documents trop volumineux pour un seul fichier<br><span class="tag">Documents</span></td><td>Plus de 2 Go de documents (confirmation demandée dès 400 Mo) : réduire la période, par exemple un trimestre à la fois.</td></tr>
       <tr><td>Moore - Outils : code en ligne inaccessible<br><span class="tag">Favori</span></td><td>Pas de connexion internet, ou la page bloque le chargement du code. Réessayer ; si le message reste, utiliser le <strong>code de secours</strong> (ci-dessous) et prévenir Queenie.</td></tr>
       <tr><td>Moore - Outils : code en ligne introuvable (HTTP 404…)<br><span class="tag">Favori</span></td><td>Le fichier publié a été déplacé ou renommé sur GitHub. Prévenir Queenie.</td></tr>
-      <tr><td>Sur la page Mes bases Odoo, la fenêtre propose « Concordances » et « Grands livres »<br><span class="tag">Mes bases Odoo</span></td><td>C'est un ancien favori (avant 3.1) : le supprimer de la barre et glisser celui de cette page. La fenêtre doit afficher v3.14.1 (ou plus récent) et lire directement la liste de vos bases.</td></tr>
+      <tr><td>Sur la page Mes bases Odoo, la fenêtre propose « Concordances » et « Grands livres »<br><span class="tag">Mes bases Odoo</span></td><td>C'est un ancien favori (avant 3.1) : le supprimer de la barre et glisser celui de cette page. La fenêtre doit afficher v3.15.1 (ou plus récent) et lire directement la liste de vos bases.</td></tr>
       <tr><td>Liste non lue<br><span class="tag">Mes bases Odoo</span></td><td>Vous n'êtes pas connecté(e) à odoo.com ou la session a expiré : ouvrez la page Mes bases Odoo, connectez-vous, puis recliquez sur le favori.</td></tr>
       <tr><td>Rien ne se passe au clic</td><td>Vérifier que le favori a bien été glissé depuis cette page (pas copié depuis un ancien fichier). Sinon, utiliser le <strong>code de secours</strong> (ci-dessous), qui fait exactement la même chose que le favori. Prévenir Queenie.</td></tr>
     </table>
@@ -513,11 +513,11 @@
   </section>
 
   <div class="callout">
-    <strong>Mise à jour :</strong> un seul favori « Moore - Outils » remplace désormais « Moore - Odoo » et « Moore - MyMinfin », et il se met à jour tout seul. Il suffit de l'installer une dernière fois : supprimer les anciens favoris (clic droit &gt; Supprimer) « Moore - Odoo » et « Moore - MyMinfin », ainsi que « Moore - Grand livre » et « Moore - Documents » sous Firefox et les anciens « Concordances » et « Export GL partenaires », puis glisser le nouveau (étape 2). Vérification : dans une base Odoo, la fenêtre du favori affiche « Moore - Odoo v3.14.1 » ; dans MyMinfin, « Moore - MyMinfin v1.7.3 » (ou plus récent).
+    <strong>Mise à jour :</strong> un seul favori « Moore - Outils » remplace désormais « Moore - Odoo » et « Moore - MyMinfin », et il se met à jour tout seul. Il suffit de l'installer une dernière fois : supprimer les anciens favoris (clic droit &gt; Supprimer) « Moore - Odoo » et « Moore - MyMinfin », ainsi que « Moore - Grand livre » et « Moore - Documents » sous Firefox et les anciens « Concordances » et « Export GL partenaires », puis glisser le nouveau (étape 2). Vérification : dans une base Odoo, la fenêtre du favori affiche « Moore - Odoo v3.15.1 » ; dans MyMinfin, « Moore - MyMinfin v1.8.1 » (ou plus récent).
   </div>
 </main>
 
-<footer>Favori Moore - Outils - outils Odoo 3.14.1 et MyMinfin 1.7.3 - 25/11/2026 - mise à jour automatique - Chrome, Edge, Firefox</footer>
+<footer>Favori Moore - Outils - outils Odoo 3.15.1 et MyMinfin 1.8.1 - 30/11/2026 - mise à jour automatique - Chrome, Edge, Firefox</footer>
 
 <script>
   (function () {
