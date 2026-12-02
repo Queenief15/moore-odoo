@@ -1,4 +1,4 @@
-/* Devoldère → Odoo v1.1 — Moore Walcourt — outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
+/* Devoldère → Odoo v1.2 — Moore Walcourt — outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
 // Pneus Devoldère — TyreStream vers Odoo — Moore Walcourt
 // Favori à lancer dans l'Odoo de Pneus Devoldère (pneusdevoldere.odoo.com). Ne charge rien d'Internet.
 (() => {
@@ -46,15 +46,20 @@
   }
 
   // ---------------------------------------------------------------- réglages du dossier Pneus Devoldère
-  const VERSION = '1.1 (26/11/2026)';
+  const VERSION = '1.2 (26/11/2026)';
   const HOTE = 'pneusdevoldere.odoo.com';
   const SOCIETE = 'Pneus Devoldere';
   const COMPTE_CLIENTS = '400000';
   const COMPTES_CAISSE = { CASH: '570000', BANCONTACT: '580001', VISA: '580001' };
   const JOURNAUX_CAISSE = { CASH: 'ts_journal_caisse', BANCONTACT: 'ts_journal_cartes', VISA: 'ts_journal_cartes' };
   const JOURNAL_VENTES = 'account.1_sale';
-  const DEPART = '2026-11-11';          // premier jour repris de TyreStream (import de test du 11/11/2026 avant)
-  const PREMIERE_FACTURE = 111871;      // première facture TyreStream reprise dans Odoo
+  // Bascule définitive (backup WinBooks du 24/11/2026, 15h01) : WinBooks contient les ventes jusqu'à la facture 112322
+  // et la caisse jusqu'au 12/11/2026. Ce qui est avant est repris de WinBooks : l'outil l'ignore (il ne l'envoie pas).
+  const DEPART = '2026-11-13';          // premier jour de caisse envoyé par l'outil (caisse WinBooks jusqu'au 12/11/2026)
+  const PREMIERE_FACTURE = 112323;      // première facture envoyée par l'outil (WinBooks jusqu'à 112322)
+  // Factures reprises de WinBooks (kit de reprise) : identifiants wb_devoldere_<journal>_<exercice>_<n°>, n° = n° TyreStream.
+  // Le lettrage les retrouve quand un paiement de caisse envoyé par l'outil porte sur une facture d'avant la bascule.
+  const XID_REPRISE = n => ['ventes', 'ncven'].flatMap(j => ['2026', '2025'].map(e => `wb_devoldere_${j}_${e}_${n}`));
   const FENETRE_JOURS = 35;             // les requêtes sortent les 35 derniers jours, jusqu'à hier
   const LIMITE_LIGNES = 10000;          // un seul lot d'import par fichier (tout ou rien)
 
@@ -144,7 +149,7 @@
 
   function analyser(F, jour, reglages) {
     const { depart, premiere } = reglages;
-    const err = [], horsF = [], horsC = new Set();
+    const err = [], horsF = [], horsC = new Set(), avantF = new Set(), avantC = new Set();
     const hier = ajouterJours(jour, -1);
     const dansFenetre = d => d >= depart && d <= hier;
     // clients
@@ -159,7 +164,11 @@
     // (plus rapide dans TyreStream) ; l'ancienne forme (en-tête sur la 1re ligne seulement) est aussi acceptée.
     const factures = new Map();
     let cur = null;
+    let saute = null;   // facture d'avant la bascule : toutes ses lignes sont ignorées
     for (const r of F.ventes.lignes) {
+      if (saute && (!r.ID || r.ID === saute)) continue;
+      saute = null;
+      if (r.ID && /^\d+$/.test(r.NUMERO) && r.ID === 'ts_fac_' + r.NUMERO && parseInt(r.NUMERO, 10) < premiere) { avantF.add(parseInt(r.NUMERO, 10)); saute = r.ID; cur = null; continue; }
       if (r.ID && cur && r.ID === cur.id) {
         const h = cur.rows[0];
         if (ENTETE_VENTES.some(c => r[c] !== h[c])) err.push(`Ventes : facture ${cur.n} : lignes d'en-tête différentes dans le fichier.`);
@@ -174,7 +183,6 @@
         if (!isoDate(r.DATE_FACTURE)) err.push(`Ventes : facture ${n} : date « ${r.DATE_FACTURE} » illisible.`);
         else if (!dansFenetre(r.DATE_FACTURE)) horsF.push(n);
         if (r.ECHEANCE && !isoDate(r.ECHEANCE)) err.push(`Ventes : facture ${n} : échéance « ${r.ECHEANCE} » illisible.`);
-        if (n < premiere) err.push(`Ventes : facture ${n} antérieure à la reprise (${premiere}).`);
         const ts = { htva: cents(r.TS_HTVA), tva: cents(r.TS_TVA), tvac: cents(r.TS_TVAC) };
         if ([ts.htva, ts.tva, ts.tvac].some(isNaN)) err.push(`Ventes : facture ${n} : totaux TyreStream illisibles.`);
         cur = { n, id: r.ID, type: r.TYPE_PIECE, client: r.CLIENT, date: r.DATE_FACTURE, ts, rows: [r], lignes: 0 };
@@ -190,12 +198,15 @@
     }
     // caisse : une pièce par jour et par mode de paiement (en-tête = ligne du total)
     const caisses = new Map();
-    let pc = null;
+    let pc = null, sauteC = false;
     for (const r of F.caisse.lignes) {
+      if (sauteC && !r.ID) continue;
+      sauteC = false;
       if (r.ID) {
         const m = /^ts_caisse_(\d{4})(\d{2})(\d{2})_(CASH|BANCONTACT|VISA)$/.exec(r.ID);
         if (!m) { err.push(`Caisse : identifiant « ${r.ID} » inattendu (mode de paiement inconnu ?). À régler avec Queenie.`); pc = null; continue; }
         const date = `${m[1]}-${m[2]}-${m[3]}`, mode = m[4];
+        if (date < depart) { avantC.add(date); sauteC = true; pc = null; continue; }   // caisse reprise de WinBooks
         if (caisses.has(r.ID)) { err.push(`Caisse : ${r.ID} en double.`); pc = null; continue; }
         if (r.DATE_PIECE !== date) err.push(`Caisse : ${r.ID} : date « ${r.DATE_PIECE} » ≠ ${date}.`);
         if (!dansFenetre(date)) horsC.add(date);
@@ -227,7 +238,7 @@
       if (manq.length) err.push(`Ventes : numéros absents du fichier : ${plages(manq)}. À vérifier dans TyreStream avec Queenie.`);
     }
     if (err.length) throw new Arret('Les fichiers TyreStream contiennent des points à régler. Rien n\'a été envoyé dans Odoo.', err);
-    return { clients, factures, caisses, jour };
+    return { clients, factures, caisses, jour, avantF: [...avantF].sort((a, b) => a - b), avantC: [...avantC].sort() };
   }
 
   // ---------------------------------------------------------------- accès à Odoo (session ouverte dans ce navigateur)
@@ -531,6 +542,8 @@
     if (plan.brouillonsF.length || plan.brouillonsC.length) r.push(`Déjà importées mais pas encore comptabilisées (envoi interrompu ?) : ${plan.brouillonsF.length} facture(s), ${plan.brouillonsC.length} pièce(s) de caisse. Elles seront comptabilisées.`);
     const sautF = plan.existantesF.length - plan.brouillonsF.length, sautC = plan.existantesC.length - plan.brouillonsC.length;
     if (sautF || sautC) r.push(`Déjà dans Odoo et identiques (sautés) : ${sautF} facture(s), ${sautC} pièce(s) de caisse.`);
+    const aF = plan.A.avantF || [], aC = plan.A.avantC || [];
+    if (aF.length || aC.length) r.push(`Ignorés, car repris de WinBooks (avant la bascule) : ${aF.length ? `${aF.length} facture(s) (n° ${plages(aF)})` : 'aucune facture'}, ${aC.length ? `${aC.length} jour(s) de caisse (du ${fr(aC[0])} au ${fr(aC[aC.length - 1])})` : 'aucun jour de caisse'}.`);
     return r;
   }
 
@@ -660,22 +673,26 @@
     // repris seulement si leur facture est une facture TyreStream de la reprise
     const ouverts = await O.rpc('account.move.line', 'search_read', [[['move_id', 'in', movesCaisse], ['account_id', '=', acc[0].id], ['parent_state', '=', 'posted'], ['reconciled', '=', false]]], { fields: ['name'] });
     const anciens = [...new Set(ouverts.map(l => (/^Fact (\d+)$/.exec(l.name || '') || [])[1]).filter(Boolean).map(Number))].filter(n => !nums.has(n));
-    if (anciens.length) { const x = await lireXids(O, anciens.map(n => 'ts_fac_' + n), 'account.move'); anciens.filter(n => x.has('ts_fac_' + n)).forEach(n => nums.add(n)); }
+    if (anciens.length) {
+      const x = await lireXids(O, anciens.flatMap(n => ['ts_fac_' + n, ...XID_REPRISE(n)]), 'account.move');
+      anciens.filter(n => x.has('ts_fac_' + n) || XID_REPRISE(n).some(k => x.has(k))).forEach(n => nums.add(n));
+    }
     if (!nums.size) return out;
-    const facX = await lireXids(O, [...nums].map(n => 'ts_fac_' + n), 'account.move');
+    // facture TyreStream envoyée par l'outil, sinon facture reprise de WinBooks (avant la bascule) : même n°
+    const facX = await lireXids(O, [...nums].flatMap(n => ['ts_fac_' + n, ...XID_REPRISE(n)]), 'account.move');
     const champsL = ['move_id', 'name', 'balance', 'amount_residual', 'partner_id', 'reconciled'];
     const lignesF = facX.size ? await O.rpc('account.move.line', 'search_read', [[['move_id', 'in', [...facX.values()].map(x => x.res_id)], ['account_id', '=', acc[0].id], ['parent_state', '=', 'posted']]], { fields: champsL }) : [];
     const libelles = [...nums].map(n => 'Fact ' + n);
     const lignesP = [];
     for (const p of paquets(libelles, 300)) lignesP.push(...await O.rpc('account.move.line', 'search_read', [[['move_id', 'in', movesCaisse], ['account_id', '=', acc[0].id], ['parent_state', '=', 'posted'], ['name', 'in', p]]], { fields: champsL }));
-    const moveDeFac = new Map([...facX.entries()].map(([k, v]) => [v.res_id, parseInt(k.slice(7), 10)]));
+    const moveDeFac = new Map([...facX.entries()].map(([k, v]) => [v.res_id, parseInt(k.split('_').pop(), 10)]));
     const groupes = new Map();
     const g = n => { if (!groupes.has(n)) groupes.set(n, { fac: [], pay: [] }); return groupes.get(n); };
     lignesF.forEach(l => g(moveDeFac.get(l.move_id[0])).fac.push(l));
     lignesP.forEach(l => g(parseInt(l.name.slice(5), 10)).pay.push(l));
     for (const n of [...nums].sort((a, b) => a - b)) {
       const G = groupes.get(n);
-      if (!G || !G.fac.length) { if (G && G.pay.length) out.push({ facture: n, statut: 'non lettré', detail: 'facture pas dans Odoo comme facture TyreStream (avant la reprise ?)' }); continue; }
+      if (!G || !G.fac.length) { if (G && G.pay.length) out.push({ facture: n, statut: 'non lettré', detail: 'facture introuvable dans Odoo (ni envoyée par l\'outil, ni reprise de WinBooks) : à voir avec Queenie' }); continue; }
       if (!G.pay.length) { out.push({ facture: n, statut: 'reste ouverte', detail: 'aucun paiement en caisse pour l\'instant' }); continue; }
       const tout = [...G.fac, ...G.pay];
       if (tout.every(l => l.reconciled)) continue;
