@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="version" content="Slimpay vers Odoo 1.0.0">
+<title>Slimpay → Odoo — Convertisseur de relevés</title>
+<style>
+  :root { --bleu:#1C9CD9; --noir:#1D1E1C; --gris:#6b6f6a; --filet:#d9dcd8; --fond:#f5f7f8;
+          --ok:#1f8a4c; --okbg:#e7f5ec; --warn:#b26a00; --warnbg:#fff4e0; --err:#c0392b; --errbg:#fdecea; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; color:var(--noir); background:#fff; font-size:14px; line-height:1.45; }
+  .wrap { max-width:1120px; margin:0 auto; padding:28px 28px 60px; }
+  header { border-bottom:3px solid var(--bleu); padding-bottom:14px; margin-bottom:22px; display:flex; justify-content:space-between; align-items:flex-end; gap:20px; flex-wrap:wrap; }
+  .brand { font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--bleu); font-weight:bold; }
+  h1 { margin:4px 0 2px; font-size:26px; }
+  .sub { color:var(--gris); font-size:13px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.04em; margin:30px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--bleu); display:flex; gap:10px; align-items:baseline; }
+  h2 .n { color:var(--bleu); font-size:18px; }
+  #drop { border:2px dashed var(--bleu); border-radius:10px; padding:34px 20px; text-align:center; background:var(--fond); cursor:pointer; transition:background .15s; }
+  #drop.over { background:#e3f3fb; }
+  #drop strong { font-size:16px; }
+  #drop .hint { color:var(--gris); font-size:13px; margin-top:6px; }
+  #fileErr { margin-top:12px; }
+  .msg { padding:10px 14px; border-radius:6px; font-size:13px; }
+  .msg.err { background:var(--errbg); color:var(--err); border-left:4px solid var(--err); }
+  .msg.warn { background:var(--warnbg); color:var(--warn); border-left:4px solid var(--warn); }
+  .msg.ok { background:var(--okbg); color:var(--ok); border-left:4px solid var(--ok); }
+  .hidden { display:none !important; }
+  .fiche { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
+  .kpi { border:1px solid var(--filet); border-radius:8px; padding:10px 12px; }
+  .kpi .l { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--gris); }
+  .kpi .v { font-size:17px; font-weight:bold; margin-top:2px; }
+  .kpi .s { font-size:12px; color:var(--gris); }
+  #deb input { max-width:none; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--gris); border-bottom:2px solid var(--bleu); padding:6px 8px; white-space:nowrap; }
+  td { border-bottom:1px solid var(--filet); padding:6px 8px; vertical-align:top; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.tot td { border-top:2px solid var(--noir); border-bottom:2px solid var(--noir); font-weight:bold; }
+  tr.vide td { color:var(--gris); font-style:italic; }
+  tr.flag td { background:var(--warnbg); }
+  .neg { color:var(--noir); }
+  .badge { display:inline-block; min-width:62px; text-align:center; font-size:11px; font-weight:bold; text-transform:uppercase; padding:2px 8px; border-radius:10px; }
+  .badge.ok { background:var(--okbg); color:var(--ok); }
+  .badge.warn { background:var(--warnbg); color:var(--warn); }
+  .badge.err { background:var(--errbg); color:var(--err); }
+  .verdict { margin:0 0 10px; }
+  .exp { display:grid; grid-template-columns:1fr auto; gap:16px; align-items:end; border:1px solid var(--filet); border-radius:8px; padding:14px 16px; background:var(--fond); }
+  label.f { font-size:12px; color:var(--gris); display:block; margin-bottom:4px; }
+  input[type=text] { width:100%; max-width:420px; font:inherit; padding:7px 9px; border:1px solid #b9bdb8; border-radius:5px; background:#fff; }
+  .help { font-size:12px; color:var(--gris); margin-top:5px; max-width:560px; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  button { font:inherit; font-size:13px; padding:8px 14px; border-radius:5px; border:1px solid var(--bleu); background:#fff; color:var(--bleu); cursor:pointer; font-weight:bold; }
+  button.primary { background:var(--bleu); color:#fff; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.mini { padding:3px 9px; font-size:12px; }
+  .override { font-size:12px; color:var(--err); margin-top:8px; }
+  details { border:1px solid var(--filet); border-radius:8px; padding:10px 14px; margin-top:10px; }
+  details summary { cursor:pointer; font-weight:bold; }
+  code { background:var(--fond); border:1px solid var(--filet); border-radius:3px; padding:0 4px; font-size:12px; }
+  .small { font-size:12px; color:var(--gris); }
+  footer { margin-top:40px; font-size:11px; color:var(--gris); border-top:1px solid var(--filet); padding-top:8px; }
+  @media (max-width:800px) { .fiche { grid-template-columns:repeat(2,1fr); } .exp { grid-template-columns:1fr; } .btns { justify-content:flex-start; } }
+  @media print {
+    #drop, .exp .btns, .noprint, button { display:none !important; }
+    details { border:none; padding:0; } details > *:not(summary) { display:block; }
+    .wrap { padding:0; max-width:none; } h2 { break-after:avoid; } tr { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="brand">Moore · Outils</div>
+      <h1>Slimpay → Odoo</h1>
+      <div class="sub">Reporting Slimpay (.csv) converti en relevé CAMT.053 à importer dans le journal financier Slimpay d'Odoo.</div>
+    </div>
+  </header>
+
+  <div id="drop" tabindex="0" role="button" aria-label="Choisir le reporting Slimpay">
+    <strong>Glisse ici le reporting Slimpay (.csv)</strong>
+    <div class="hint">ou clique pour le choisir — un mois ou plusieurs, le découpage par mois est automatique</div>
+    <input id="file" type="file" accept=".csv,text/csv" class="hidden">
+  </div>
+  <div id="fileErr"></div>
+
+  <div id="res" class="hidden">
+    <h2><span class="n">1</span>Fiche du relevé</h2>
+    <div class="fiche" id="fiche"></div>
+
+    <h2><span class="n">2</span>Contrôles</h2>
+    <div id="verdict" class="verdict"></div>
+    <table id="ctrl"><thead><tr><th style="width:90px">Statut</th><th>Contrôle</th><th>Détail</th></tr></thead><tbody></tbody></table>
+
+    <h2><span class="n">3</span>Débiteurs Slimpay → partenaires Odoo</h2>
+    <table id="deb"><thead><tr><th>Débiteur dans Slimpay</th><th>Réf. client</th><th class="num">Prélèvements</th><th class="num">Total</th><th style="width:34%">Partenaire Odoo</th></tr></thead><tbody></tbody></table>
+    <p class="small">Écris le nom exactement comme sur la fiche partenaire Odoo. Laissé vide, c'est le nom du débiteur Slimpay qui est transmis. Les correspondances sont mémorisées pour ce marchand sur ce PC.</p>
+
+    <h2><span class="n">4</span>Export vers Odoo</h2>
+    <div class="exp">
+      <div>
+        <label class="f" for="acct">Identifiant du compte Slimpay dans le fichier</label>
+        <input id="acct" type="text" spellcheck="false">
+        <div class="help">Odoo compare cet identifiant au numéro de compte du journal Slimpay. Si le journal a déjà un numéro, recopie-le ici à l'identique (mémorisé pour ce marchand sur ce PC).</div>
+        <div id="ovr" class="override hidden"><label><input type="checkbox" id="force"> Exporter malgré les erreurs bloquantes (je les ai analysées)</label></div>
+      </div>
+      <div class="btns">
+        <button id="bCamt" class="primary">Télécharger le CAMT.053</button>
+        <button id="bCsv" title="Format de secours : colonnes à mapper dans l'import CSV d'Odoo">CSV de secours</button>
+        <button id="bPrint" title="Imprimer ou enregistrer en PDF pour le dossier">Imprimer / PDF</button>
+      </div>
+    </div>
+
+    <h2><span class="n">5</span>Récapitulatif mensuel</h2>
+    <table id="mois"><thead><tr><th>Mois</th><th class="num">Lignes</th><th class="num">Solde début</th><th class="num">Encaissements</th><th class="num">Virements banque</th><th class="num">Frais</th><th class="num">Autres</th><th class="num">Solde fin</th><th class="noprint"></th></tr></thead><tbody></tbody></table>
+    <p class="small">Un relevé Odoo par mois avec mouvements ; un mois sans mouvement n'en crée pas. Le bouton XML d'une ligne exporte ce seul mois.</p>
+
+    <h2><span class="n">6</span>Par type d'opération</h2>
+    <table id="types"><thead><tr><th>Code Slimpay</th><th>Traitement dans Odoo</th><th>Libellé commence par</th><th class="num">Nombre</th><th class="num">Total</th></tr></thead><tbody></tbody></table>
+
+    <details id="detail">
+      <summary>Détail des lignes telles qu'elles arriveront dans Odoo</summary>
+      <table id="lignes" style="margin-top:10px"><thead><tr><th>Date</th><th>Valeur</th><th>Code</th><th>Libellé Odoo</th><th>Partenaire</th><th class="num">Montant</th><th>ID transaction</th></tr></thead><tbody></tbody></table>
+    </details>
+  </div>
+
+
+  <footer>Moore · Outils — Convertisseur Slimpay → Odoo v1.0.0 (CAMT.053.001.02). Les montants sont calculés en centimes entiers ; aucun montant n'est arrondi ni modifié.</footer>
+</div>
+
+<script>
+/*CORE*/
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const S = window.SlimpayCore;
+  const $ = s => document.querySelector(s);
+  const eur = c => S.fmt(c, ',') + ' €';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const moisFr = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' }); };
+  const dFr = iso => iso ? iso.split('-').reverse().join('/') : '';
+  let state = null;
+  // Correspondances par marchand Slimpay (débiteur Slimpay -> partenaire Odoo) : saisies dans l'outil,
+  // mémorisées dans ce navigateur. Aucune donnée de client n'est écrite dans ce fichier.
+  function getMap(merchant) {
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem('slimpay-odoo-map-' + merchant) || '{}') || {}; } catch (e) {}
+    return Object.assign({}, saved);
+  }
+  // Identifiant du compte (= n° de compte du journal Slimpay dans Odoo) : proposé « Slimpay-Nom de la société »,
+  // modifiable dans l'outil et mémorisé dans ce navigateur
+  function defaultAcct(d) {
+    const nom = String(d.societe || d.merchant).toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+    return ('Slimpay-' + nom).slice(0, 34);
+  }
+  function setMap(merchant, map) { try { localStorage.setItem('slimpay-odoo-map-' + merchant, JSON.stringify(map)); } catch (e) {} }
+
+  const drop = $('#drop'), input = $('#file');
+  drop.addEventListener('click', () => input.click());
+  drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+  input.addEventListener('change', () => { if (input.files[0]) load(input.files[0]); input.value = ''; });
+
+  function load(file) {
+    $('#fileErr').innerHTML = '';
+    const r = new FileReader();
+    r.onload = () => {
+      try { const d = S.parse(S.decode(r.result)); S.remap(d, getMap(d.merchant)); run(d, file.name); }
+      catch (e) { $('#res').classList.add('hidden'); $('#fileErr').innerHTML = '<div class="msg err">' + esc(file.name) + ' : ' + esc(e.message) + '</div>'; }
+    };
+    r.readAsArrayBuffer(file);
+  }
+
+  function run(d, name, keep) {
+    const C = S.controls(d), M = S.months(d), s = d.summary;
+    const nErr = C.filter(c => c.status === 'err').length, nWarn = C.filter(c => c.status === 'warn').length;
+    state = { d, C, M, nErr, name };
+    const map = getMap(d.merchant);
+    $('#deb tbody').innerHTML = S.debtors(d).map(x => {
+      const v = Object.keys(map).find(k => S.norm(k) === S.norm(x.nom));
+      return '<tr><td>' + esc(x.nom) + '</td><td>' + esc(x.refs.join(', ')) + '</td><td class="num">' + x.n + '</td><td class="num">' + eur(x.sum)
+        + '</td><td><input type="text" data-nom="' + esc(x.nom) + '" value="' + esc(v ? map[v] : '') + '" placeholder="' + esc(x.nom) + '"></td></tr>';
+    }).join('') || '<tr class="vide"><td colspan="5">aucun débiteur dans ce fichier</td></tr>';
+    document.querySelectorAll('#deb input[data-nom]').forEach(inp => inp.addEventListener('change', () => {
+      const m = getMap(d.merchant); Object.keys(m).forEach(k => { if (S.norm(k) === S.norm(inp.dataset.nom)) delete m[k]; });
+      m[inp.dataset.nom] = inp.value.trim(); setMap(d.merchant, m); S.remap(d, getMap(d.merchant)); run(d, name, true);
+    }));
+    const withLines = M.filter(m => m.lines.length);
+    const per = s.ancien && s.nouveau ? dFr(addOne(s.ancien.date)) + ' → ' + dFr(s.nouveau.date) : '—';
+    const fees = d.tx.filter(t => t.cat === 'frais').reduce((a, t) => a + t.amount, 0);
+    $('#fiche').innerHTML = [
+      ['Société', esc(d.societe || '—'), 'marchand Slimpay : ' + esc(d.merchant)],
+      ['Période', per, 'reporting du ' + dFr(d.meta.dateRapport || '')],
+      ['Lignes', d.tx.length, withLines.length + ' relevé(s) mensuel(s)'],
+      ['Ancien → nouveau solde', s.nouveau ? eur(s.nouveau.value) : '—', 'ancien solde ' + (s.ancien ? eur(s.ancien.value) : '—')],
+      ['Encaissements', eur(d.tx.filter(t => t.cat === 'enc').reduce((a, t) => a + t.amount, 0)), d.tx.filter(t => t.cat === 'enc').length + ' prélèvement(s)'],
+      ['Virements vers banque', eur(-d.tx.filter(t => t.cat === 'vir').reduce((a, t) => a + t.amount, 0)), d.tx.filter(t => t.cat === 'vir').length + ' virement(s)'],
+      ['Frais Slimpay', eur(-fees), d.tx.filter(t => t.cat === 'frais').length + ' ligne(s) de frais'],
+      ['Pied de compte', s.pied ? eur(s.pied.value) : '—', 'fonds disponibles ' + (s.dispo ? eur(s.dispo.value) : '—')]
+    ].map(k => '<div class="kpi"><div class="l">' + k[0] + '</div><div class="v">' + k[1] + '</div><div class="s">' + k[2] + '</div></div>').join('');
+
+    $('#verdict').innerHTML = nErr ? '<div class="msg err"><b>' + nErr + ' erreur(s) bloquante(s)</b> : le fichier ne réconcilie pas, l\'export est bloqué.</div>'
+      : nWarn ? '<div class="msg warn"><b>Réconcilié</b>, avec ' + nWarn + ' point(s) d\'attention à lire avant l\'import.</div>'
+      : '<div class="msg ok"><b>Tout est réconcilié.</b> Le relevé peut être importé dans Odoo.</div>';
+    const lib = { ok: 'OK', warn: 'Attention', err: 'Erreur' };
+    $('#ctrl tbody').innerHTML = C.map(c => '<tr><td><span class="badge ' + c.status + '">' + lib[c.status] + '</span></td><td>' + esc(c.label) + '</td><td>' + esc(c.detail) + '</td></tr>').join('');
+
+    const t = { enc: 0, vir: 0, frais: 0, autre: 0, n: 0 };
+    $('#mois tbody').innerHTML = M.map(m => {
+      Object.keys(m.tot).forEach(k => t[k] += m.tot[k]); t.n += m.lines.length;
+      if (!m.lines.length) return '<tr class="vide"><td>' + moisFr(m.ym) + '</td><td class="num">0</td><td colspan="6">aucun mouvement — pas de relevé</td><td class="noprint"></td></tr>';
+      return '<tr><td>' + moisFr(m.ym) + '</td><td class="num">' + m.lines.length + '</td><td class="num">' + eur(m.opening) + '</td><td class="num">' + eur(m.tot.enc)
+        + '</td><td class="num">' + eur(m.tot.vir) + '</td><td class="num">' + eur(m.tot.frais) + '</td><td class="num">' + (m.tot.autre ? eur(m.tot.autre) : '—')
+        + '</td><td class="num">' + eur(m.closing) + '</td><td class="noprint"><button class="mini" data-ym="' + m.ym + '">XML</button></td></tr>';
+    }).join('') + (M.length ? '<tr class="tot"><td>Total</td><td class="num">' + t.n + '</td><td class="num">' + eur(M[0].opening) + '</td><td class="num">' + eur(t.enc) + '</td><td class="num">'
+      + eur(t.vir) + '</td><td class="num">' + eur(t.frais) + '</td><td class="num">' + (t.autre ? eur(t.autre) : '—') + '</td><td class="num">' + eur(M[M.length - 1].closing) + '</td><td class="noprint"></td></tr>' : '');
+    document.querySelectorAll('#mois button[data-ym]').forEach(b => b.addEventListener('click', () => exportCamt(b.dataset.ym)));
+
+    const codes = {};
+    d.tx.forEach(x => { const c = codes[x.code] || (codes[x.code] = { n: 0, sum: 0, x }); c.n++; c.sum += x.amount; });
+    const trait = { enc: 'Lettrage avec la facture client', vir: 'Modèle auto → client Slimpay', frais: 'Modèle auto → 650100', autre: 'À traiter manuellement' };
+    $('#types tbody').innerHTML = Object.keys(codes).map(k => { const c = codes[k];
+      return '<tr' + (c.x.known ? '' : ' class="flag"') + '><td><b>' + esc(k) + '</b></td><td>' + trait[c.x.cat] + '</td><td><code>' + esc(c.x.label.split(' | ')[0]) + '</code></td><td class="num">' + c.n + '</td><td class="num">' + eur(c.sum) + '</td></tr>'; }).join('');
+
+    $('#lignes tbody').innerHTML = M.flatMap(m => m.lines).map(x => '<tr' + (x.known ? '' : ' class="flag"') + '><td>' + dFr(x.dateExec) + '</td><td>' + dFr(x.dateVal) + '</td><td>' + esc(x.code)
+      + '</td><td>' + esc(x.label) + '</td><td>' + esc(x.partner) + '</td><td class="num">' + eur(x.amount) + '</td><td class="small">' + esc(x.txId) + '</td></tr>').join('');
+
+    if (keep) { refreshButtons(); return; }
+    const key = 'slimpay-odoo-acct2-' + d.merchant;
+    let saved = null; try { saved = localStorage.getItem(key); } catch (e) {}
+    $('#acct').value = saved || defaultAcct(d);
+    $('#acct').onchange = () => { try { localStorage.setItem(key, $('#acct').value.trim()); } catch (e) {} };
+    $('#force').checked = false;
+    $('#ovr').classList.toggle('hidden', !nErr);
+    refreshButtons();
+    $('#res').classList.remove('hidden');
+    $('#res').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function addOne(iso) { const x = new Date(iso + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }
+  function blocked() { return state && state.nErr && !$('#force').checked; }
+  function refreshButtons() { const b = blocked(); ['#bCamt', '#bCsv'].forEach(id => $(id).disabled = b); document.querySelectorAll('#mois button[data-ym]').forEach(x => x.disabled = b); }
+  $('#force').addEventListener('change', refreshButtons);
+
+  function save(name, text, mime) {
+    const url = URL.createObjectURL(new Blob([text], { type: mime }));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
+  }
+  function exportCamt(ym) {
+    if (!state || blocked()) return;
+    const acct = $('#acct').value.trim(); if (!acct) { $('#acct').focus(); return; }
+    const list = ym ? state.M.filter(m => m.ym === ym) : state.M;
+    const w = list.filter(m => m.lines.length); if (!w.length) return;
+    const span = w[0].ym === w[w.length - 1].ym ? w[0].ym : w[0].ym + '_' + w[w.length - 1].ym;
+    save('Slimpay_' + state.d.merchant + '_' + span + '_CAMT053.xml', S.camt(state.d, list, { acctId: acct }), 'application/xml');
+  }
+  $('#bCamt').addEventListener('click', () => exportCamt());
+  $('#bCsv').addEventListener('click', () => {
+    if (!state || blocked()) return;
+    const w = state.M.filter(m => m.lines.length); if (!w.length) return;
+    save('Slimpay_' + state.d.merchant + '_' + w[0].ym + '_' + w[w.length - 1].ym + '_Odoo.csv', S.csv(state.M), 'text/csv;charset=utf-8');
+  });
+  $('#bPrint').addEventListener('click', () => { const det = $('#detail'); const was = det.open; det.open = true; window.print(); det.open = was; });
+})();
+</script>
+</body>
+</html>

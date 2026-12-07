@@ -1,0 +1,21 @@
+"Ligne";"Dateexecution";"TransactionID";"ReferenceClient";"Nomdebiteur";"CodeOP";"Montant";"Datevaleur";"Creditvaleur";"Debitvaleur";"Libelle";"Referencefacture";"OriginalTransactionID";
+"9";"2026-11-02";;"EXEMPLE SRL";
+
+;;;;"Ancien solde";;;"2026-08-31";"500.00";
+
+"1";"2026-09-05";"10001-20260905090000001";"ABO000000001";"Debiteur Test Un";"SDD";"121.00";"2026-09-05";"121.00";;"F2026-0001";"N/A";
+"2";"2026-09-05";"SCT-EXE-20260905-0000001";"exemplesrl";"EXEMPLE SRL";"SCT";;"2026-09-05";;"100.00";"Virement Slimpay";"N/A";
+"3";"2026-09-05";"SDD-FEE-20260905-00000001";"exemplesrl";"EXEMPLE SRL";"FEE-SDD";;"2026-09-06";;"0.27";"Frais d'execution de 1 prelevement(s) a 0.273 euro HT l'unite";"N/A";
+"4";"2026-09-05";"SCT-FEE-20260905-00000002";"exemplesrl";"EXEMPLE SRL";"FEE-SCT";;"2026-09-06";;"0.19";"Frais d'execution de 1 virement(s) a 0.189 euro HT l'unite";"N/A";
+"5";"2026-09-20";"10001-20260920090000002";"ABO000000002";"Debiteur Test Deux";"SDD";"60.50";"2026-09-20";"60.50";;"F2026-0002";"N/A";
+"6";"2026-10-04";"10001-20261004090000003";"ABO000000001";"Debiteur Test Un";"SDD";"121.00";"2026-10-04";"121.00";;"F2026-0011";"N/A";
+"7";"2026-10-05";"SCT-EXE-20261005-0000002";"exemplesrl";"EXEMPLE SRL";"SCT";;"2026-10-05";;"200.00";"Virement Slimpay";"N/A";
+"8";"2026-10-05";"SDD-FEE-20261005-00000003";"exemplesrl";"EXEMPLE SRL";"FEE-SDD";;"2026-10-06";;"0.27";"Frais d'execution de 1 prelevement(s) a 0.273 euro HT l'unite";"N/A";
+"9";"2026-10-05";"SCT-FEE-20261005-00000004";"exemplesrl";"EXEMPLE SRL";"FEE-SCT";;"2026-10-06";;"0.19";"Frais d'execution de 1 virement(s) a 0.189 euro HT l'unite";"N/A";
+;;;;"TOTAL";;"302.50";"2026-10-31";"302.50";"300.92";
+
+;;;;"Nouveau solde";;;"2026-10-31";;"501.58";;
+;;;;"Virements/Remboursements en cours";;;"2026-10-31";;"0.00";;
+;;;;"Frais en cours";;;"2026-10-31";;"0.00";;
+;;;;"Pied de compte";;;"2026-10-31";;"500.00";;
+;;;;"Fonds disponibles";;;"2026-10-31";;"1.58";;
