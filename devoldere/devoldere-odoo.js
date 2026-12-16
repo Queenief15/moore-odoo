@@ -1,5 +1,5 @@
-/* Devoldère → Odoo v1.2 — Moore Walcourt — outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
-// Pneus Devoldère — TyreStream vers Odoo — Moore Walcourt
+/* Devoldère → Odoo v1.3 - Moore Walcourt - outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
+// Pneus Devoldère - TyreStream vers Odoo - Moore Walcourt
 // Favori à lancer dans l'Odoo de Pneus Devoldère (pneusdevoldere.odoo.com). Ne charge rien d'Internet.
 (() => {
   'use strict';
@@ -46,10 +46,13 @@
   }
 
   // ---------------------------------------------------------------- réglages du dossier Pneus Devoldère
-  const VERSION = '1.2 (26/11/2026)';
+  const VERSION = '1.3 (16/12/2026)';
   const HOTE = 'pneusdevoldere.odoo.com';
   const SOCIETE = 'Pneus Devoldere';
   const COMPTE_CLIENTS = '400000';
+  // Acompte encaissé sans facture : TyreStream le sort en « Acompte … » ; une fois la facture faite, le même paiement
+  // (même jour, même client, même montant) ressort en « Fact n° ». L'outil met alors à jour le libellé dans Odoo et lettre.
+  const ACOMPTE = /^Acompte /;
   const COMPTES_CAISSE = { CASH: '570000', BANCONTACT: '580001', VISA: '580001' };
   const JOURNAUX_CAISSE = { CASH: 'ts_journal_caisse', BANCONTACT: 'ts_journal_cartes', VISA: 'ts_journal_cartes' };
   const JOURNAL_VENTES = 'account.1_sale';
@@ -99,7 +102,10 @@
     if (!/^-?\d+(\.\d+)?$/.test(t)) return NaN;
     return Math.round(parseFloat(t) * 100);
   };
-  const euros = c => (c / 100).toLocaleString('fr-BE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const euros = c => {   // 76215,71 € -> « 76.215,71 » (point pour les milliers, virgule pour les décimales)
+    const [e, d] = (Math.abs(c) / 100).toFixed(2).split('.');
+    return (c < 0 ? '-' : '') + e.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d;
+  };
   const isoDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s + 'T00:00:00Z'));
   const fr = iso => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '');
   const ajouterJours = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -338,14 +344,49 @@
   async function signaturesOdoo(O, moveIds) {
     const moves = moveIds.length ? await O.rpc('account.move', 'read', [moveIds, ['date', 'line_ids', 'state']]) : [];
     const lignes = [];
-    for (const p of paquets(moves.flatMap(m => m.line_ids), 1000)) lignes.push(...await O.rpc('account.move.line', 'read', [p, ['move_id', 'name', 'debit', 'credit', 'account_id']]));
+    for (const p of paquets(moves.flatMap(m => m.line_ids), 1000)) lignes.push(...await O.rpc('account.move.line', 'read', [p, ['move_id', 'name', 'debit', 'credit', 'account_id', 'partner_id', 'reconciled', 'amount_residual', 'balance']]));
     const comptes = new Map();
     const accIds = [...new Set(lignes.map(l => l.account_id && l.account_id[0]))].filter(Boolean);
     if (accIds.length) for (const a of await O.rpc('account.account', 'read', [accIds, ['code']])) comptes.set(a.id, a.code);
     const parMove = new Map();
-    for (const l of lignes) { const k = l.move_id[0]; if (!parMove.has(k)) parMove.set(k, []); parMove.get(k).push(`${comptes.get(l.account_id[0])}|${l.name || ''}|${Math.round(l.debit * 100)}|${Math.round(l.credit * 100)}`); }
-    return new Map(moves.map(m => [m.id, { date: m.date, state: m.state, sig: (parMove.get(m.id) || []).sort().join('\n') }]));
+    for (const l of lignes) {
+      const k = l.move_id[0]; if (!parMove.has(k)) parMove.set(k, []);
+      parMove.get(k).push({ id: l.id, compte: comptes.get(l.account_id[0]), libelle: l.name || '', debit: Math.round(l.debit * 100), credit: Math.round(l.credit * 100),
+        partenaire: l.partner_id ? l.partner_id[0] : false, nomPartenaire: l.partner_id ? l.partner_id[1] : '', lettree: !!l.reconciled,
+        ouverte: Math.round(l.amount_residual * 100) === Math.round(l.balance * 100) });
+    }
+    const sigLignes = ls => ls.map(l => `${l.compte}|${l.libelle}|${l.debit}|${l.credit}`).sort().join('\n');
+    return new Map(moves.map(m => [m.id, { date: m.date, state: m.state, sig: sigLignes(parMove.get(m.id) || []), lignes: parMove.get(m.id) || [] }]));
   }
+
+  // Pièce de caisse déjà dans Odoo mais différente de TyreStream : on retire les lignes identiques des deux côtés.
+  // Il reste les lignes « dans Odoo seulement » et « dans TyreStream seulement ».
+  function ecartsCaisse(p, m) {
+    const ts = p.rows.map(r => ({ compte: r.ECR_COMPTE, libelle: r.ECR_LIBELLE, debit: cents(r.ECR_DEBIT), credit: cents(r.ECR_CREDIT), client: r.ECR_CLIENT }));
+    const od = m.lignes.slice();
+    const pareil = (a, b) => a.compte === b.compte && a.libelle === b.libelle && a.debit === b.debit && a.credit === b.credit;
+    for (let i = ts.length - 1; i >= 0; i--) { const j = od.findIndex(o => pareil(o, ts[i])); if (j >= 0) { ts.splice(i, 1); od.splice(j, 1); } }
+    return { odoo: od, ts };
+  }
+  // Les écarts ne sont-ils que des acomptes devenus paiements de facture ? Chaque ligne « Acompte … » d'Odoo (compte clients,
+  // pas lettrée) doit correspondre à une ligne « Fact n° » de TyreStream du même client, au même montant. Sinon : null.
+  function acomptesDevenusFactures(e, partenaireTs) {
+    if (!e.odoo.length || e.odoo.length !== e.ts.length) return null;
+    const ts = e.ts.slice(), out = [];
+    for (const o of e.odoo) {
+      if (o.compte !== COMPTE_CLIENTS || !ACOMPTE.test(o.libelle) || o.lettree || !o.ouverte || !o.partenaire) return null;
+      const j = ts.findIndex(t => t.compte === COMPTE_CLIENTS && /^Fact \d+$/.test(t.libelle) && t.debit === o.debit && t.credit === o.credit && partenaireTs(t.client) === o.partenaire);
+      if (j < 0) return null;
+      out.push({ ligne: o.id, ancien: o.libelle, nouveau: ts[j].libelle, facture: parseInt(ts[j].libelle.slice(5), 10), montant: o.credit - o.debit, client: o.nomPartenaire });
+      ts.splice(j, 1);
+    }
+    return out;
+  }
+  const montantLigne = l => (l.debit ? `débit ${euros(l.debit)}` : `crédit ${euros(l.credit)}`);
+  const decrireEcarts = (e, nomClient) => [
+    ...e.odoo.map(o => `   dans Odoo seulement : ${o.compte} « ${o.libelle} » ${montantLigne(o)}${o.nomPartenaire ? ` (${o.nomPartenaire})` : ''}`),
+    ...e.ts.map(t => `   dans TyreStream seulement : ${t.compte} « ${t.libelle} » ${montantLigne(t)}${t.client ? ` (${(nomClient && nomClient(t.client)) || t.client})` : ''}`),
+  ];
 
   // ---------------------------------------------------------------- clients TyreStream déjà présents dans Odoo sous une autre fiche
   // Même n° de TVA qu'une seule fiche Odoo active (société, pas un contact rattaché) qui n'est encore reliée à aucun client
@@ -472,16 +513,33 @@
       }
     }
     // caisse : jours déjà dans Odoo identiques, jours nouveaux à importer
-    const nouvellesC = [], existantesC = [];
+    const nouvellesC = [], existantesC = [], acomptes = [];
     for (const p of A.caisses.values()) (caiOdooMap.has(p.id) ? existantesC : nouvellesC).push(p);
     nouvellesC.sort((a, b) => (a.date + a.mode < b.date + b.mode ? -1 : 1));
     if (existantesC.length) {
       const sig = await signaturesOdoo(O, existantesC.map(p => caiOdooMap.get(p.id)));
+      // pièces différentes : écarts ligne à ligne, et fiches Odoo des clients TyreStream concernés
+      const ecarts = new Map();
       for (const p of existantesC) {
         const m = sig.get(caiOdooMap.get(p.id));
-        if (!m || m.date !== p.date || m.sig !== signatureTs(p)) err.push(`Caisse ${p.mode} du ${fr(p.date)} déjà dans Odoo mais différente dans TyreStream (paiement ajouté ou modifié après l'import ?). Appelle Queenie.`);
-        else if (m.state === 'cancel') err.push(`Caisse ${p.mode} du ${fr(p.date)} annulée dans Odoo. Appelle Queenie.`);
-        else if (m.state === 'draft') { p.moveId = caiOdooMap.get(p.id); brouillonsC.push(p); }
+        if (m && m.date === p.date && m.sig !== signatureTs(p)) ecarts.set(p, ecartsCaisse(p, m));
+      }
+      const cliEcarts = ecarts.size ? await lireXids(O, [...ecarts.values()].flatMap(e => e.ts.map(t => t.client)).filter(Boolean), 'res.partner') : new Map();
+      const partenaireTs = c => (cliEcarts.has(c) ? cliEcarts.get(c).res_id : null);
+      for (const p of existantesC) {
+        const m = sig.get(caiOdooMap.get(p.id));
+        if (!m || m.date !== p.date) { err.push(`Caisse ${p.mode} du ${fr(p.date)} déjà dans Odoo mais différente dans TyreStream (${m ? `datée du ${fr(m.date)} dans Odoo` : 'pièce introuvable'}). Appelle Queenie.`); continue; }
+        if (m.state === 'cancel') { err.push(`Caisse ${p.mode} du ${fr(p.date)} annulée dans Odoo. Appelle Queenie.`); continue; }
+        if (ecarts.has(p)) {
+          const e = ecarts.get(p), changements = acomptesDevenusFactures(e, partenaireTs);
+          if (!changements) {
+            err.push(`Caisse ${p.mode} du ${fr(p.date)} déjà dans Odoo mais différente dans TyreStream (paiement ajouté ou modifié après l'import ?). Appelle Queenie.`);
+            err.push(...decrireEcarts(e, c => A.clients.has(c) ? A.clients.get(c).NOM : null));
+            continue;
+          }
+          acomptes.push({ p, moveId: caiOdooMap.get(p.id), changements });
+        }
+        if (m.state === 'draft') { p.moveId = caiOdooMap.get(p.id); brouillonsC.push(p); }
       }
     }
     if (dernierJour && ajouterJours(jour, -FENETRE_JOURS) > ajouterJours(dernierJour, 1) && nouvellesC.length)
@@ -510,7 +568,7 @@
     if (premiereDate) for (const v of verrous) if (socOdoo[v] && socOdoo[v] >= premiereDate) err.push(`Odoo est verrouillé jusqu'au ${fr(socOdoo[v])} : les pièces du ${fr(premiereDate)} ne peuvent pas entrer. Appelle Queenie.`);
     if (err.length) throw new Arret('Le contrôle avec Odoo a trouvé des points à régler. Rien n\'a été envoyé dans Odoo.', err);
 
-    const plan = { A, F, champs, nouvellesF, existantesF, nouvellesC, existantesC, brouillonsF, brouillonsC, nouveauxClients, lier, aVerifier, derniere, dernierJour, jour, verrous, cids,
+    const plan = { A, F, champs, nouvellesF, existantesF, nouvellesC, existantesC, brouillonsF, brouillonsC, acomptes, nouveauxClients, lier, aVerifier, derniere, dernierJour, jour, verrous, cids,
       lang: (s.user_context && s.user_context.lang) || 'fr_BE', tz: (s.user_context && s.user_context.tz) || 'Europe/Brussels' };
     // 6. test d'import (rien n'est enregistré) : clients ; ventes et caisse aussi s'il n'y a ni client à créer, ni client à relier
     if (nouveauxClients.length) {
@@ -536,11 +594,13 @@
       const jours = [...new Set(nc.map(p => p.date))].sort();
       r.push(`${nc.length} pièce(s) de caisse, ${jours.length} jour(s) du ${fr(jours[0])} au ${fr(jours[jours.length - 1])} : espèces ${euros(nc.filter(p => p.mode === 'CASH').reduce((s, p) => s + p.total, 0))}, cartes ${euros(nc.filter(p => p.mode !== 'CASH').reduce((s, p) => s + p.total, 0))}.`);
     } else r.push('Aucun nouveau jour de caisse.');
+    const ac = plan.acomptes.flatMap(a => a.changements.map(c => `${fr(a.p.date)} ${a.p.mode}, ${c.client} ${euros(c.montant)} : « ${c.ancien} » → « ${c.nouveau} »`));
+    if (ac.length) r.push(`${ac.length} acompte(s) de caisse devenu(s) paiement de facture dans TyreStream : le libellé sera mis à jour dans Odoo, puis le paiement lettré avec la facture. ${ac.join(' ; ')}.`);
     if (plan.lier.length) r.push(`${plan.lier.length} client(s) TyreStream déjà dans Odoo sous une autre fiche (même n° de TVA), qui sera reliée : ${plan.lier.map(({ c, p }) => `${c.NOM} → ${p.name}`).join(' ; ')}.`);
     r.push(`${plan.nouveauxClients.length} nouveau(x) client(s) à créer.`);
     if (plan.aVerifier.length) r.push(`Pour Queenie, rien à faire maintenant : ${plan.aVerifier.length} nouveau(x) client(s) ressemble(nt) à une fiche Odoo existante (voir le rapport).`);
     if (plan.brouillonsF.length || plan.brouillonsC.length) r.push(`Déjà importées mais pas encore comptabilisées (envoi interrompu ?) : ${plan.brouillonsF.length} facture(s), ${plan.brouillonsC.length} pièce(s) de caisse. Elles seront comptabilisées.`);
-    const sautF = plan.existantesF.length - plan.brouillonsF.length, sautC = plan.existantesC.length - plan.brouillonsC.length;
+    const sautF = plan.existantesF.length - plan.brouillonsF.length, sautC = plan.existantesC.filter(p => !plan.brouillonsC.includes(p) && !plan.acomptes.some(a => a.p === p)).length;
     if (sautF || sautC) r.push(`Déjà dans Odoo et identiques (sautés) : ${sautF} facture(s), ${sautC} pièce(s) de caisse.`);
     const aF = plan.A.avantF || [], aC = plan.A.avantC || [];
     if (aF.length || aC.length) r.push(`Ignorés, car repris de WinBooks (avant la bascule) : ${aF.length ? `${aF.length} facture(s) (n° ${plages(aF)})` : 'aucune facture'}, ${aC.length ? `${aC.length} jour(s) de caisse (du ${fr(aC[0])} au ${fr(aC[aC.length - 1])})` : 'aucun jour de caisse'}.`);
@@ -556,9 +616,28 @@
     const rapport = [];
     const R = (type, ref, statut, detail) => rapport.push({ type, ref, statut, detail: detail || '' });
     const { nouvellesF, nouvellesC, nouveauxClients, champs } = plan;
-    if (!nouvellesF.length && !nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length) {
+    const rienDeNeuf = !nouvellesF.length && !nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length;
+    if (rienDeNeuf && !plan.acomptes.length) {
       log('Rien de nouveau à envoyer : tout est déjà dans Odoo.');
       return { plan, rapport, fini: true, rien: true };
+    }
+    // 0. acomptes devenus paiements de facture dans TyreStream : libellé mis à jour dans Odoo (même client, même montant),
+    //    puis la pièce doit être identique à TyreStream au cent ; une note est laissée dans l'historique de la pièce
+    for (const a of plan.acomptes) {
+      for (const c of a.changements) await O.rpc('account.move.line', 'write', [[c.ligne], { name: c.nouveau }]);
+      const m = (await signaturesOdoo(O, [a.moveId])).get(a.moveId);
+      if (!m || m.sig !== signatureTs(a.p)) throw new Arret(`Caisse ${a.p.mode} du ${fr(a.p.date)} : après la mise à jour des acomptes, la pièce Odoo ne correspond toujours pas à TyreStream. Rien d'autre n'a été envoyé. Appelle Queenie.`, m ? decrireEcarts(ecartsCaisse(a.p, m), c => plan.A.clients.has(c) ? plan.A.clients.get(c).NOM : null) : []);
+      try {
+        await O.rpc('account.move', 'message_post', [[a.moveId]], { message_type: 'comment', subtype_xmlid: 'mail.mt_note',
+          body: `Outil TyreStream → Odoo v${VERSION} : acompte devenu paiement de facture dans TyreStream. ${a.changements.map(c => `${c.client} ${euros(c.montant)} : « ${c.ancien} » → « ${c.nouveau} »`).join(' ; ')}.` });
+      } catch (e) { log(`Note non ajoutée à la pièce de caisse du ${fr(a.p.date)} (${e.message}).`); }
+      a.changements.forEach(c => R('Caisse', `${fr(a.p.date)} ${a.p.mode}`, 'acompte devenu paiement de facture', `${c.client} ${euros(c.montant)} : « ${c.ancien} » → « ${c.nouveau} »`));
+    }
+    if (plan.acomptes.length) log(`${plan.acomptes.reduce((s, a) => s + a.changements.length, 0)} acompte(s) mis à jour dans Odoo (libellé « Fact n° »).`);
+    if (rienDeNeuf) {
+      const lettrage = await lettrer(O, plan, log);
+      lettrage.forEach(x => R('Lettrage', x.facture, x.statut, x.detail));
+      return { plan, rapport, fini: true };
     }
     // 1. clients : relier ceux qui ont déjà une fiche Odoo (même n° de TVA), puis créer les nouveaux
     if (plan.lier.length) {
@@ -658,13 +737,14 @@
     const lettrage = await lettrer(O, plan, log);
     lettrage.forEach(x => R('Lettrage', x.facture, x.statut, x.detail));
     plan.existantesF.filter(f => !plan.brouillonsF.includes(f)).forEach(f => R('Facture', f.n, 'déjà dans Odoo (sautée)', ''));
-    plan.existantesC.filter(p => !plan.brouillonsC.includes(p)).forEach(p => R('Caisse', `${fr(p.date)} ${p.mode}`, 'déjà dans Odoo (sautée)', ''));
+    plan.existantesC.filter(p => !plan.brouillonsC.includes(p) && !plan.acomptes.some(a => a.p === p)).forEach(p => R('Caisse', `${fr(p.date)} ${p.mode}`, 'déjà dans Odoo (sautée)', ''));
     return { plan, rapport, fini: true };
   }
 
   async function lettrer(O, plan, log) {
     const out = [];
-    const nums = new Set([...plan.nouvellesF, ...plan.brouillonsF].map(f => f.n).concat([...plan.nouvellesC, ...plan.brouillonsC].flatMap(p => p.paiements.map(x => x.facture)).filter(Boolean)));
+    const nums = new Set([...plan.nouvellesF, ...plan.brouillonsF].map(f => f.n).concat([...plan.nouvellesC, ...plan.brouillonsC].flatMap(p => p.paiements.map(x => x.facture)).filter(Boolean),
+      (plan.acomptes || []).flatMap(a => a.changements.map(c => c.facture))));
     const acc = await O.rpc('account.account', 'search_read', [[['code', '=', COMPTE_CLIENTS]]], { fields: ['id'] });
     if (acc.length !== 1) { log('Lettrage non fait : compte 400000 introuvable.'); return out; }
     const caiX = await tousLesXids(O, 'ts_caisse_');
@@ -752,7 +832,7 @@
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     const P = document.createElement('div'); P.id = 'tsodoo-panneau';
     P.innerHTML = `
-<div class="tt"><div>Pneus Devoldère — TyreStream vers Odoo<small>Outil Moore Walcourt, version ${VERSION}</small></div><button class="x" title="Fermer">×</button></div>
+<div class="tt"><div>Pneus Devoldère - TyreStream vers Odoo<small>Outil Moore Walcourt, version ${VERSION}</small></div><button class="x" title="Fermer">×</button></div>
 <div class="co">
   <div class="et"><b>1. Choisis les 3 fichiers TyreStream</b>
     <button class="bt bleu" data-a="choisir">Choisir les fichiers</button>
@@ -813,7 +893,7 @@
       try {
         plan = await verifier(env, fichiers, log);
         const lignes = resumePlan(plan);
-        if (!plan.nouvellesF.length && !plan.nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length) { plan = null; boite('ok', 'Tout est déjà dans Odoo', lignes, 'Il n\'y a rien de nouveau à envoyer.'); }
+        if (!plan.nouvellesF.length && !plan.nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length && !plan.acomptes.length) { plan = null; boite('ok', 'Tout est déjà dans Odoo', lignes, 'Il n\'y a rien de nouveau à envoyer.'); }
         else boite('ok', 'Tout est prêt. Rien n\'a encore été envoyé.', lignes, plan.testes ? '' : 'Les nouveaux clients seront créés d\'abord, puis les factures et la caisse seront testées avant l\'envoi.');
       } catch (e) { plan = null; erreur(e); }
       occuper(false);
@@ -832,7 +912,8 @@
         const nl = n.filter(r => r.type === 'Lettrage' && r.statut === 'lettrée').length, no = n.filter(r => r.type === 'Lettrage' && r.statut !== 'lettrée').length;
         boite('ok', res.rien ? 'Rien de nouveau : tout était déjà dans Odoo.' : 'C\'est fait ! Tout est dans Odoo.', res.rien ? [] : [
           `${nf} facture(s) et note(s) de crédit comptabilisée(s).`, `${nc} pièce(s) de caisse comptabilisée(s).`,
-          `${n.filter(r => r.type === 'Client' && /^créé/.test(r.statut)).length} nouveau(x) client(s)` + (n.some(r => r.type === 'Client' && /^relié/.test(r.statut)) ? `, ${n.filter(r => r.type === 'Client' && /^relié/.test(r.statut)).length} relié(s) à leur fiche existante.` : '.'), `${nl} facture(s) lettrée(s) avec leurs paiements, ${no} restée(s) ouverte(s) (normal si pas encore payées).`],
+          `${n.filter(r => r.type === 'Client' && /^créé/.test(r.statut)).length} nouveau(x) client(s)` + (n.some(r => r.type === 'Client' && /^relié/.test(r.statut)) ? `, ${n.filter(r => r.type === 'Client' && /^relié/.test(r.statut)).length} relié(s) à leur fiche existante.` : '.'), `${nl} facture(s) lettrée(s) avec leurs paiements, ${no} restée(s) ouverte(s) (normal si pas encore payées).`,
+          ...(n.some(r => r.statut === 'acompte devenu paiement de facture') ? [`${n.filter(r => r.statut === 'acompte devenu paiement de facture').length} acompte(s) de caisse mis à jour : devenu(s) paiement de facture dans TyreStream.`] : [])],
           'Le rapport est enregistré dans Téléchargements.');
         dernierRapport = rapportCsv(res, null);
         telecharger(dernierRapport, `Devoldere_TyreStream_Odoo_rapport_${horodatage()}.csv`);
