@@ -1,4 +1,4 @@
-/* Devoldère → Odoo v1.4 - Moore Walcourt - outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
+/* Devoldère → Odoo v1.5 - Moore Walcourt - outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
 // Pneus Devoldère - TyreStream vers Odoo - Moore Walcourt
 // Favori à lancer dans l'Odoo de Pneus Devoldère (pneusdevoldere.odoo.com). Ne charge rien d'Internet.
 (() => {
@@ -46,7 +46,7 @@
   }
 
   // ---------------------------------------------------------------- réglages du dossier Pneus Devoldère
-  const VERSION = '1.4 (21/12/2026)';
+  const VERSION = '1.5 (21/12/2026)';
   const HOTE = 'pneusdevoldere.odoo.com';
   const SOCIETE = 'Pneus Devoldere';
   const COMPTE_CLIENTS = '400000';
@@ -457,6 +457,55 @@
     return { lier, aVerifier };
   }
 
+  // ---------------------------------------------------------------- e-mails des clients (rappels de paiement d'Odoo)
+  // Règle de Queenie (21/12/2026) : la fiche Odoo d'un client TyreStream a l'e-mail de TyreStream. Complété s'il manque,
+  // remplacé s'il est différent ; jamais effacé quand TyreStream n'en a pas. Rien n'est changé (c'est seulement signalé)
+  // si l'adresse de TyreStream est mal écrite, ou si plusieurs clients TyreStream d'une même fiche ont des e-mails différents.
+  // Les nouveaux clients reçoivent l'e-mail de TyreStream à leur création (colonne EMAIL de l'import).
+  const EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[A-Za-z]{2,}$/;
+  const normMail = v => String(v || '').trim().toLowerCase();
+  async function emailsAAligner(O, A, lier) {
+    const xids = await lireXids(O, [...A.clients.keys()], 'res.partner');
+    const parFiche = new Map(), invalides = [], conflits = [], maj = [];
+    const ajoute = (pid, c) => { if (!parFiche.has(pid)) parFiche.set(pid, []); parFiche.get(pid).push(c); };
+    for (const c of A.clients.values()) {
+      if (xids.has(c.ID)) ajoute(xids.get(c.ID).res_id, c);
+      else if (c.EMAIL && !EMAIL_OK.test(c.EMAIL.trim()) && !lier.some(l => l.c === c)) invalides.push({ c, fiche: null });
+    }
+    for (const { c, p } of lier) ajoute(p.id, c);
+    const aLire = [...parFiche.entries()].filter(([, cs]) => cs.some(c => c.EMAIL)).map(([pid]) => pid);
+    const fiches = new Map();
+    for (const p of paquets(aLire, 500)) for (const f of await O.rpc('res.partner', 'read', [p, ['name', 'email']])) fiches.set(f.id, f);
+    for (const pid of aLire) {
+      const f = fiches.get(pid), cs = parFiche.get(pid).filter(c => c.EMAIL);
+      if (!f) continue;
+      if (new Set(cs.map(c => normMail(c.EMAIL))).size > 1) { conflits.push({ fiche: f, clients: cs }); continue; }
+      const c = cs[0];
+      if (normMail(f.email) === normMail(c.EMAIL)) continue;
+      if (!EMAIL_OK.test(c.EMAIL.trim())) { invalides.push({ c, fiche: f }); continue; }
+      maj.push({ c, fiche: f, ancien: f.email || '', nouveau: c.EMAIL.trim() });
+    }
+    return { maj, invalides, conflits };
+  }
+  async function alignerEmails(O, plan, R, log) {
+    const { maj, invalides, conflits } = plan.emails;
+    for (const m of maj) {
+      await O.rpc('res.partner', 'write', [[m.fiche.id], { email: m.nouveau }]);
+      try {
+        await O.rpc('res.partner', 'message_post', [[m.fiche.id]], { message_type: 'comment', subtype_xmlid: 'mail.mt_note',
+          body: `Outil TyreStream → Odoo v${VERSION} : e-mail ${m.ancien ? `« ${m.ancien} » remplacé par celui de TyreStream` : 'repris de TyreStream'} : « ${m.nouveau} » (client TyreStream ${m.c.ID}).` });
+      } catch (e) { log(`Note non ajoutée à la fiche « ${m.fiche.name} » (${e.message}).`); }
+    }
+    if (maj.length) {
+      const relu = new Map((await O.rpc('res.partner', 'read', [maj.map(m => m.fiche.id), ['email']])).map(f => [f.id, f.email]));
+      for (const m of maj) R('Client', m.c.ID, normMail(relu.get(m.fiche.id)) === normMail(m.nouveau) ? (m.ancien ? 'e-mail remplacé' : 'e-mail complété') : 'e-mail non mis à jour - à vérifier par Queenie',
+        `${m.c.NOM} (fiche Odoo « ${m.fiche.name} ») : ${m.ancien ? `« ${m.ancien} » → ` : ''}« ${m.nouveau} »`);
+      log(`${maj.length} e-mail(s) client aligné(s) sur TyreStream.`);
+    }
+    invalides.forEach(x => R('Client', x.c.ID, 'e-mail mal écrit dans TyreStream - à corriger dans TyreStream', `${x.c.NOM} : « ${x.c.EMAIL} »${x.fiche ? ` (fiche Odoo inchangée : « ${x.fiche.email || 'sans e-mail'} »)` : ''}`));
+    conflits.forEach(x => R('Client', x.clients.map(c => c.ID).join(' + '), 'e-mails différents dans TyreStream - à vérifier par Queenie', `fiche Odoo « ${x.fiche.name} » (ID ${x.fiche.id}, e-mail « ${x.fiche.email || ''} » inchangé) : ${x.clients.map(c => `${c.NOM} « ${c.EMAIL} »`).join(' ; ')}`));
+  }
+
   // ---------------------------------------------------------------- Vérifier (n'écrit rien dans la comptabilité)
   async function verifier(env, fichiers, journal) {
     const log = journal || (() => {});
@@ -590,6 +639,8 @@
     // clients nouveaux pour TyreStream mais déjà dans Odoo (fiche reprise de WinBooks ou créée à la main) : même n° de TVA
     const { lier, aVerifier } = await rapprocherClients(O, nouveauxClients);
     for (const { c } of lier) nouveauxClients.splice(nouveauxClients.indexOf(c), 1);
+    // e-mails des clients du fichier : Odoo doit avoir ceux de TyreStream
+    const emails = await emailsAAligner(O, A, lier);
     // références Odoo : journaux, taxes, comptes
     const refs = [JOURNAL_VENTES, ...new Set(nouvellesC.map(p => JOURNAUX_CAISSE[p.mode])), ...new Set(nouvellesF.flatMap(f => f.rows.map(r => r.LIGNE_TAXE)))];
     const trouv = await xidsExternes(O, refs);
@@ -602,7 +653,7 @@
     if (premiereDate) for (const v of verrous) if (socOdoo[v] && socOdoo[v] >= premiereDate) err.push(`Odoo est verrouillé jusqu'au ${fr(socOdoo[v])} : les pièces du ${fr(premiereDate)} ne peuvent pas entrer. Appelle Queenie.`);
     if (err.length) throw new Arret('Le contrôle avec Odoo a trouvé des points à régler. Rien n\'a été envoyé dans Odoo.', err);
 
-    const plan = { A, F, champs, nouvellesF, existantesF, nouvellesC, existantesC, brouillonsF, brouillonsC, acomptes, nouveauxClients, lier, aVerifier, derniere, dernierJour, jour, verrous, cids,
+    const plan = { A, F, champs, nouvellesF, existantesF, nouvellesC, existantesC, brouillonsF, brouillonsC, acomptes, nouveauxClients, lier, aVerifier, emails, derniere, dernierJour, jour, verrous, cids,
       lang: (s.user_context && s.user_context.lang) || 'fr_BE', tz: (s.user_context && s.user_context.tz) || 'Europe/Brussels' };
     // 6. test d'import (rien n'est enregistré) : clients ; ventes et caisse aussi s'il n'y a ni client à créer, ni client à relier
     if (nouveauxClients.length) {
@@ -632,6 +683,10 @@
     if (ac.length) r.push(`${ac.length} acompte(s) de caisse devenu(s) paiement de facture dans TyreStream : le libellé sera mis à jour dans Odoo, puis le paiement lettré avec la facture. ${ac.join(' ; ')}.`);
     if (plan.lier.length) r.push(`${plan.lier.length} client(s) TyreStream déjà dans Odoo sous une autre fiche (même n° de TVA), qui sera reliée : ${plan.lier.map(({ c, p }) => `${c.NOM} → ${p.name}`).join(' ; ')}.`);
     r.push(`${plan.nouveauxClients.length} nouveau(x) client(s) à créer.`);
+    const em = plan.emails, rempl = em.maj.filter(m => m.ancien);
+    if (em.maj.length) r.push(`${em.maj.length} e-mail(s) client à aligner sur TyreStream (pour les rappels) : ${em.maj.length - rempl.length} manquant(s) dans Odoo, ${rempl.length} différent(s)${rempl.length ? ` (${rempl.slice(0, 10).map(m => `${m.fiche.name} : « ${m.ancien} » → « ${m.nouveau} »`).join(' ; ')}${rempl.length > 10 ? ' ; …' : ''})` : ''}.`);
+    if (em.invalides.length) r.push(`E-mail mal écrit dans TyreStream, à corriger dans la fiche client TyreStream : ${em.invalides.map(x => `${x.c.NOM} « ${x.c.EMAIL} »`).join(' ; ')}.`);
+    if (em.conflits.length) r.push(`Pour Queenie, rien à faire maintenant : ${em.conflits.length} fiche(s) Odoo reliée(s) à plusieurs clients TyreStream qui ont des e-mails différents, e-mail non modifié (voir le rapport).`);
     if (plan.aVerifier.length) r.push(`Pour Queenie, rien à faire maintenant : ${plan.aVerifier.length} nouveau(x) client(s) ressemble(nt) à une fiche Odoo existante (voir le rapport).`);
     if (plan.brouillonsF.length || plan.brouillonsC.length) r.push(`Déjà importées mais pas encore comptabilisées (envoi interrompu ?) : ${plan.brouillonsF.length} facture(s), ${plan.brouillonsC.length} pièce(s) de caisse. Elles seront comptabilisées.`);
     const arr = plan.brouillonsF.filter(f => f.arrondi);
@@ -653,7 +708,7 @@
     const R = (type, ref, statut, detail) => rapport.push({ type, ref, statut, detail: detail || '' });
     const { nouvellesF, nouvellesC, nouveauxClients, champs } = plan;
     const rienDeNeuf = !nouvellesF.length && !nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length;
-    if (rienDeNeuf && !plan.acomptes.length) {
+    if (rienDeNeuf && !plan.acomptes.length && !plan.emails.maj.length) {
       log('Rien de nouveau à envoyer : tout est déjà dans Odoo.');
       return { plan, rapport, fini: true, rien: true };
     }
@@ -670,6 +725,8 @@
       a.changements.forEach(c => R('Caisse', `${fr(a.p.date)} ${a.p.mode}`, 'acompte devenu paiement de facture', `${c.client} ${euros(c.montant)} : « ${c.ancien} » → « ${c.nouveau} »`));
     }
     if (plan.acomptes.length) log(`${plan.acomptes.reduce((s, a) => s + a.changements.length, 0)} acompte(s) mis à jour dans Odoo (libellé « Fact n° »).`);
+    // 0 bis. e-mails des fiches clients existantes alignés sur TyreStream (n'a aucun effet sur la comptabilité)
+    await alignerEmails(O, plan, R, log);
     if (rienDeNeuf) {
       const lettrage = await lettrer(O, plan, log);
       lettrage.forEach(x => R('Lettrage', x.facture, x.statut, x.detail));
@@ -939,7 +996,7 @@
       try {
         plan = await verifier(env, fichiers, log);
         const lignes = resumePlan(plan);
-        if (!plan.nouvellesF.length && !plan.nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length && !plan.acomptes.length) { plan = null; boite('ok', 'Tout est déjà dans Odoo', lignes, 'Il n\'y a rien de nouveau à envoyer.'); }
+        if (!plan.nouvellesF.length && !plan.nouvellesC.length && !plan.brouillonsF.length && !plan.brouillonsC.length && !plan.acomptes.length && !plan.emails.maj.length) { plan = null; boite('ok', 'Tout est déjà dans Odoo', lignes, 'Il n\'y a rien de nouveau à envoyer.'); }
         else boite('ok', 'Tout est prêt. Rien n\'a encore été envoyé.', lignes, plan.testes ? '' : 'Les nouveaux clients seront créés d\'abord, puis les factures et la caisse seront testées avant l\'envoi.');
       } catch (e) { plan = null; erreur(e); }
       occuper(false);
@@ -959,6 +1016,7 @@
         boite('ok', res.rien ? 'Rien de nouveau : tout était déjà dans Odoo.' : 'C\'est fait ! Tout est dans Odoo.', res.rien ? [] : [
           `${nf} facture(s) et note(s) de crédit comptabilisée(s).`, `${nc} pièce(s) de caisse comptabilisée(s).`,
           `${n.filter(r => r.type === 'Client' && /^créé/.test(r.statut)).length} nouveau(x) client(s)` + (n.some(r => r.type === 'Client' && /^relié/.test(r.statut)) ? `, ${n.filter(r => r.type === 'Client' && /^relié/.test(r.statut)).length} relié(s) à leur fiche existante.` : '.'), `${nl} facture(s) lettrée(s) avec leurs paiements, ${no} restée(s) ouverte(s) (normal si pas encore payées).`,
+          ...(n.some(r => /^e-mail (complété|remplacé)$/.test(r.statut)) ? [`${n.filter(r => /^e-mail (complété|remplacé)$/.test(r.statut)).length} e-mail(s) client aligné(s) sur TyreStream.`] : []),
           ...(n.some(r => r.statut === 'acompte devenu paiement de facture') ? [`${n.filter(r => r.statut === 'acompte devenu paiement de facture').length} acompte(s) de caisse mis à jour : devenu(s) paiement de facture dans TyreStream.`] : [])],
           'Le rapport est enregistré dans Téléchargements.');
         dernierRapport = rapportCsv(res, null);
