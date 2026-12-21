@@ -1,4 +1,4 @@
-/* Devoldère → Odoo v1.3 - Moore Walcourt - outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
+/* Devoldère → Odoo v1.4 - Moore Walcourt - outil chargé à chaque clic par le favori « Devoldère → Odoo » (Pneus Devoldère, pneusdevoldere.odoo.com). */
 // Pneus Devoldère - TyreStream vers Odoo - Moore Walcourt
 // Favori à lancer dans l'Odoo de Pneus Devoldère (pneusdevoldere.odoo.com). Ne charge rien d'Internet.
 (() => {
@@ -46,13 +46,16 @@
   }
 
   // ---------------------------------------------------------------- réglages du dossier Pneus Devoldère
-  const VERSION = '1.3 (16/12/2026)';
+  const VERSION = '1.4 (21/12/2026)';
   const HOTE = 'pneusdevoldere.odoo.com';
   const SOCIETE = 'Pneus Devoldere';
   const COMPTE_CLIENTS = '400000';
   // Acompte encaissé sans facture : TyreStream le sort en « Acompte … » ; une fois la facture faite, le même paiement
   // (même jour, même client, même montant) ressort en « Fact n° ». L'outil met alors à jour le libellé dans Odoo et lettre.
   const ACOMPTE = /^Acompte /;
+  // Arrondi de TVA : TyreStream calcule la TVA sur le total HTVA arrondi, Odoo sur la somme des lignes non arrondies
+  // (ex. 2 x 195,50 - 10,5 % = 349,945). Si seul ce centime diffère (HTVA identique), la TVA d'Odoo est alignée sur la facture.
+  const ARRONDI_TVA_MAX = 2;   // en cents
   const COMPTES_CAISSE = { CASH: '570000', BANCONTACT: '580001', VISA: '580001' };
   const JOURNAUX_CAISSE = { CASH: 'ts_journal_caisse', BANCONTACT: 'ts_journal_cartes', VISA: 'ts_journal_cartes' };
   const JOURNAL_VENTES = 'account.1_sale';
@@ -383,6 +386,35 @@
     return out;
   }
   const montantLigne = l => (l.debit ? `débit ${euros(l.debit)}` : `crédit ${euros(l.credit)}`);
+  // Écart d'arrondi de TVA seulement ? (HTVA identique, TVA et TVAC décalées du même petit montant) -> écart en cents, sinon null
+  function ecartArrondiTva(o, ts) {
+    const d = ts.tva - o.tva;
+    if (!d || o.htva !== ts.htva || ts.tvac - o.tvac !== d || Math.abs(d) > ARRONDI_TVA_MAX) return null;
+    return d;
+  }
+  // Facture en brouillon : TVA et total alignés sur TyreStream (ligne de TVA la plus forte et ligne client), puis contrôle au cent
+  async function alignerTva(O, moveId, f, oAvant) {
+    const ls = await O.rpc('account.move.line', 'search_read', [[['move_id', '=', moveId], ['display_type', 'in', ['tax', 'payment_term']]]],
+      { fields: ['id', 'display_type', 'balance', 'amount_currency'] });
+    const tax = ls.filter(l => l.display_type === 'tax').sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
+    const pt = ls.filter(l => l.display_type === 'payment_term');
+    const m0 = (await O.rpc('account.move', 'read', [[moveId], ['state', 'currency_id', 'company_currency_id']]))[0];
+    if (!tax.length || pt.length !== 1 || m0.state !== 'draft' || m0.currency_id[0] !== m0.company_currency_id[0])
+      throw new Arret(`Facture ${f.n} : écart d'arrondi de TVA, mais la pièce ne peut pas être alignée automatiquement. Appelle Queenie.`);
+    const d = (f.ts.tva - oAvant.tva) / 100;   // TVA signée = - somme des lignes de TVA ; total signé = ligne client
+    const t = Math.round((tax[0].balance - d) * 100) / 100, c = Math.round((pt[0].balance + d) * 100) / 100;
+    await O.rpc('account.move', 'write', [[moveId], { line_ids: [[1, tax[0].id, { balance: t, amount_currency: t }], [1, pt[0].id, { balance: c, amount_currency: c }]] }],
+      { context: { skip_invoice_sync: true, check_move_validity: false } });
+    const m = (await O.rpc('account.move', 'read', [[moveId], ['amount_untaxed_signed', 'amount_tax_signed', 'amount_total_signed']]))[0];
+    const o = { htva: Math.round(m.amount_untaxed_signed * 100), tva: Math.round(m.amount_tax_signed * 100), tvac: Math.round(m.amount_total_signed * 100) };
+    if (o.htva !== f.ts.htva || o.tva !== f.ts.tva || o.tvac !== f.ts.tvac)
+      throw new Arret(`Facture ${f.n} : après l'alignement de l'arrondi de TVA, Odoo ne correspond toujours pas à TyreStream. Rien n'a été comptabilisé. Appelle Queenie.`);
+    try {
+      await O.rpc('account.move', 'message_post', [[moveId]], { message_type: 'comment', subtype_xmlid: 'mail.mt_note',
+        body: `Outil TyreStream → Odoo v${VERSION} : TVA alignée sur la facture TyreStream (écart d'arrondi) : ${euros(oAvant.tva)} → ${euros(f.ts.tva)}, TVAC ${euros(oAvant.tvac)} → ${euros(f.ts.tvac)}. TyreStream calcule la TVA sur le total HTVA arrondi, Odoo sur la somme des lignes non arrondies.` });
+    } catch (e) { /* note facultative */ }
+    return o;
+  }
   const decrireEcarts = (e, nomClient) => [
     ...e.odoo.map(o => `   dans Odoo seulement : ${o.compte} « ${o.libelle} » ${montantLigne(o)}${o.nomPartenaire ? ` (${o.nomPartenaire})` : ''}`),
     ...e.ts.map(t => `   dans TyreStream seulement : ${t.compte} « ${t.libelle} » ${montantLigne(t)}${t.client ? ` (${(nomClient && nomClient(t.client)) || t.client})` : ''}`),
@@ -506,7 +538,9 @@
         const m = parId.get(numsOdoo.get(f.n));
         if (!m) { err.push(`Facture ${f.n} : introuvable dans Odoo alors que son identifiant existe. Appelle Queenie.`); continue; }
         const o = { htva: Math.round(m.amount_untaxed_signed * 100), tva: Math.round(m.amount_tax_signed * 100), tvac: Math.round(m.amount_total_signed * 100) };
-        if (o.htva !== f.ts.htva || o.tva !== f.ts.tva || o.tvac !== f.ts.tvac || m.move_type !== f.type || m.invoice_date !== f.date)
+        const arrondi = m.state === 'draft' && m.move_type === f.type && m.invoice_date === f.date ? ecartArrondiTva(o, f.ts) : null;
+        if (arrondi) { f.moveId = m.id; f.arrondi = o; brouillonsF.push(f); }
+        else if (o.htva !== f.ts.htva || o.tva !== f.ts.tva || o.tvac !== f.ts.tvac || m.move_type !== f.type || m.invoice_date !== f.date)
           err.push(`Facture ${f.n} déjà dans Odoo mais différente de TyreStream : Odoo ${euros(o.tvac)} TVAC du ${fr(m.invoice_date)}, TyreStream ${euros(f.ts.tvac)} TVAC du ${fr(f.date)}. Appelle Queenie.`);
         else if (m.state === 'cancel') err.push(`Facture ${f.n} annulée dans Odoo. Appelle Queenie.`);
         else if (m.state === 'draft') { f.moveId = m.id; brouillonsF.push(f); }
@@ -600,6 +634,8 @@
     r.push(`${plan.nouveauxClients.length} nouveau(x) client(s) à créer.`);
     if (plan.aVerifier.length) r.push(`Pour Queenie, rien à faire maintenant : ${plan.aVerifier.length} nouveau(x) client(s) ressemble(nt) à une fiche Odoo existante (voir le rapport).`);
     if (plan.brouillonsF.length || plan.brouillonsC.length) r.push(`Déjà importées mais pas encore comptabilisées (envoi interrompu ?) : ${plan.brouillonsF.length} facture(s), ${plan.brouillonsC.length} pièce(s) de caisse. Elles seront comptabilisées.`);
+    const arr = plan.brouillonsF.filter(f => f.arrondi);
+    if (arr.length) r.push(`${arr.length} facture(s) avec un écart d'arrondi de TVA (TyreStream arrondit la TVA sur le total HTVA) : la TVA d'Odoo sera alignée sur la facture TyreStream avant comptabilisation. ${arr.map(f => `${f.n} : TVA ${euros(f.arrondi.tva)} → ${euros(f.ts.tva)}`).join(' ; ')}.`);
     const sautF = plan.existantesF.length - plan.brouillonsF.length, sautC = plan.existantesC.filter(p => !plan.brouillonsC.includes(p) && !plan.acomptes.some(a => a.p === p)).length;
     if (sautF || sautC) r.push(`Déjà dans Odoo et identiques (sautés) : ${sautF} facture(s), ${sautC} pièce(s) de caisse.`);
     const aF = plan.A.avantF || [], aC = plan.A.avantC || [];
@@ -675,7 +711,13 @@
       for (const f of nouvellesF) {
         const m = x.get(f.id) && pm.get(x.get(f.id).res_id);
         if (!m) { err.push(`Facture ${f.n} absente après l'import.`); continue; }
-        const o = { htva: Math.round(m.amount_untaxed_signed * 100), tva: Math.round(m.amount_tax_signed * 100), tvac: Math.round(m.amount_total_signed * 100) };
+        let o = { htva: Math.round(m.amount_untaxed_signed * 100), tva: Math.round(m.amount_tax_signed * 100), tvac: Math.round(m.amount_total_signed * 100) };
+        if (m.state === 'draft' && ecartArrondiTva(o, f.ts)) {
+          const avant = o;
+          o = await alignerTva(O, m.id, f, avant);
+          R(f.type === 'out_refund' ? 'Note de crédit' : 'Facture', f.n, 'TVA arrondie alignée sur TyreStream', `TVA ${euros(avant.tva)} → ${euros(o.tva)} ; TVAC ${euros(avant.tvac)} → ${euros(o.tvac)}`);
+          log(`Facture ${f.n} : écart d'arrondi de TVA de ${euros(o.tva - avant.tva)} aligné sur TyreStream.`);
+        }
         const pb = [];
         if (o.htva !== f.ts.htva) pb.push(`HTVA Odoo ${euros(o.htva)} / TyreStream ${euros(f.ts.htva)}`);
         if (o.tva !== f.ts.tva) pb.push(`TVA Odoo ${euros(o.tva)} / TyreStream ${euros(f.ts.tva)}`);
@@ -716,6 +758,10 @@
       movesC = nouvellesC.map(p => p.moveId);
     }
     // 5. comptabiliser (avec les pièces d'un envoi interrompu, importées mais pas comptabilisées)
+    for (const f of plan.brouillonsF.filter(x => x.arrondi)) {
+      const o = await alignerTva(O, f.moveId, f, f.arrondi);
+      R(f.type === 'out_refund' ? 'Note de crédit' : 'Facture', f.n, 'TVA arrondie alignée sur TyreStream', `TVA ${euros(f.arrondi.tva)} → ${euros(o.tva)} ; TVAC ${euros(f.arrondi.tvac)} → ${euros(o.tvac)}`);
+    }
     movesF = [...movesF, ...plan.brouillonsF.map(f => f.moveId)];
     movesC = [...movesC, ...plan.brouillonsC.map(p => p.moveId)];
     const aPoster = [...nouvellesF, ...plan.brouillonsF], aPosterC = [...nouvellesC, ...plan.brouillonsC];
