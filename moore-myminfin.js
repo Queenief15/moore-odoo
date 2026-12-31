@@ -1,23 +1,80 @@
-/* Moore - MyMinfin v1.8.4 — Moore Walcourt — outils MyMinfin : compte-provisions TVA et documents.
+/* Moore - MyMinfin v1.9.0 - Moore Walcourt - outils MyMinfin : compte-provisions TVA et documents.
    Code du favori, chargé à chaque clic. Mise à jour : remplacer ce fichier dans le dépôt GitHub ; tous les favoris l’utilisent au clic suivant.
    Secours : dans MyMinfin, client sélectionné, F12 > Console, coller tout ce fichier, Entrée (la première fois : taper « allow pasting »). */
 (async () => {
   'use strict';
-  const VERSION = '1.8.4';     // 1.8.4 (Moore - Outils 1.38.5) : filets prune (titre, sections, totaux ; corail avant), classeur et page imprimée ; 1.8.3 (Moore - Outils 1.38.4) : totaux en gris E2E2E2, centrés en hauteur ; filets continus ; 1.8.2 (Moore - Outils 1.38.2) : cases à remplir en gris clair F2F2F2 ; 1.8.1 (Moore - Outils 1.38.1) : logo complet dans les classeurs (net dans les PDF) ; 1.8.0 (Moore - Outils 1.38.0) : palette Moore / Auren (plus de bleu) ; 1.7.1 (Moore - Outils 1.24.0) : logo « MOORE / Auren » des classeurs ;
-                              // 1.7.2 (Moore - Outils 1.34.2) : crédit TVA à la fois provision et remboursement compté une fois
-                              // 1.7.3 (Moore - Outils 1.34.6) : page non reconnue, rien de lu : le diagnostic s'envoie à Queenie,
-                              //   comme le dit le mode d'emploi en ligne (aucun autre changement)
+  const VERSION = '1.9.0';
+
+  // ----------------------------------------- fonctions communes aux deux outils
+  const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const txt = el => (el ? clean(el.innerText || el.textContent) : '');
+  const simple = s => clean(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  const attendre = async (test, ms) => {
+    const fin = Date.now() + ms;
+    for (;;) { const v = test(); if (v) return v; if (Date.now() > fin) return null; await pause(100); }
+  };
+  const h = (tag, cls, texte) => { const e = document.createElement(tag); if (cls) e.className = cls; if (texte != null) e.textContent = texte; return e; };
+  // « 31 juillet 2026 », « 1er août 2026 », « 08/09/2026 » (ou en néerlandais) -> ['31', '07', '2026'] ; autre texte : null
+  const MOIS = [/^jan/, /^f.{0,2}v|^feb/, /^mar|^maa/, /^av|^apr/, /^ma[iy]|^mei/, /^juin|^jun/,
+                /^juil|^jul/, /^ao|^aug/, /^sep/, /^oct|^okt/, /^nov/, /^d.{0,2}c/];
+  const jourMoisAn = s => {
+    const t = simple(s), deux = n => String(n).padStart(2, '0');
+    let m = t.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+    if (m) return [deux(m[1]), deux(m[2]), m[3]];
+    m = t.match(/(\d{1,2})(?:er)?\s+(\S+)\s+(\d{4})/);
+    const i = m ? MOIS.findIndex(re => re.test(m[2])) : -1;
+    return i < 0 ? null : [deux(m[1]), deux(i + 1), m[3]];
+  };
+  // Client affiché en haut de MyMinfin : nom et n° d'entreprise (vides : aucun client sélectionné)
+  const lireClient = () => {
+    const ident = document.querySelector('#user-info-details .myminfin-details-identifier');
+    const m = (txt(ident && ident.querySelector(':scope > div')) || txt(document.querySelector('.profil-number')))
+      .match(/([01]\d{3})[.\s]?(\d{3})[.\s]?(\d{3})/);
+    return { client: txt(ident && ident.querySelector(':scope > span')), bce: m ? m.slice(1, 4).join('.') : '' };
+  };
+  // Petit message en haut à droite pendant une lecture ou un chargement
+  const bulle = texte => {
+    const d = h('div', null, texte);
+    d.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;background:#370D25;color:#fff;' +
+      'font:600 13px/1.4 system-ui,Segoe UI,Arial,sans-serif;padding:10px 14px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+    document.body.appendChild(d);
+    return d;
+  };
+  const copier = async texte => {
+    try { await navigator.clipboard.writeText(texte); return true; } catch (e) { /* repli ci-dessous */ }
+    const ta = document.createElement('textarea');
+    ta.value = texte; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* ignore */ }
+    ta.remove(); return ok;
+  };
+  // Présentation commune des deux panneaux
+  const STYLE_PANNEAU = `
+    .card{font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#370D25;background:#fff;
+          border:1px solid #E2E2E2;border-radius:10px;box-shadow:0 8px 28px rgba(55,13,37,.18);overflow:hidden}
+    .top{display:flex;align-items:center;justify-content:space-between;background:#370D25;color:#fff;padding:9px 12px}
+    .top b{font-size:13px}.top span{opacity:.75;font-size:11px;margin-left:6px}
+    .x{all:unset;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;color:#fff}
+    .body{padding:12px}
+    .client{font-weight:600;font-size:14px}
+    .warn{margin-top:8px;background:#fff7e6;border:1px solid #f3d08a;border-radius:6px;padding:7px 10px;color:#6b4a00;font-size:12px}
+    .warn div+div{margin-top:3px}
+    button.b{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;padding:8px 10px;border-radius:6px;
+             border:1px solid #370D25;color:#370D25;font-weight:600}
+    button.b.p{background:#370D25;color:#fff}
+    .note{margin-top:8px;color:#707070;font-size:11px}`;
+
+  // Kit Excel (classeur, styles, logo) : copie des déclarations « e » et « o » de favori/coeur.src.js, à refaire quand
+  // elles changent. Mêmes logo, couleurs, en-tête et chiffres clés que les classeurs du favori Odoo.
+  const XL = (()=>{const e=e=>String(e).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\ufffe\uffff]/g,"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"$1").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"),t=e=>{let t="";for(;e>0;e=Math.floor((e-1)/26))t=String.fromCharCode(65+(e-1)%26)+t;return t},o=(e,o)=>t(o)+e,n=e=>{const[t,o,n]=e.split("-").map(Number);return(Date.UTC(t,o-1,n)-Date.UTC(1899,11,30))/864e5},r=e=>"FF"+String(e).replace("#","").toUpperCase();class s{constructor(){this.fonts=['<font><sz val="10"/><color rgb="FF370D25"/><name val="Arial"/><family val="2"/></font>'],this.fills=['<fill><patternFill patternType="none"/></fill>','<fill><patternFill patternType="gray125"/></fill>'],this.borders=["<border><left/><right/><top/><bottom/><diagonal/></border>"],this.numFmts=[],this.xfs=['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'],this.dxfs=[],this.cache=new Map}idx(e,t){let o=e.indexOf(t);return o<0&&(e.push(t),o=e.length-1),o}font(e={}){return this.idx(this.fonts,"<font>"+(e.b?"<b/>":"")+(e.i?"<i/>":"")+(e.u?"<u/>":"")+'<sz val="'+(e.sz||10)+'"/><color rgb="'+r(e.color||"370D25")+'"/><name val="'+(e.name||"Arial")+'"/><family val="2"/></font>')}fill(e){return e?this.idx(this.fills,'<fill><patternFill patternType="solid"><fgColor rgb="'+r(e)+'"/><bgColor indexed="64"/></patternFill></fill>'):0}border(e){if(!e)return 0;const t=t=>{const o=e[t]||e.all;if(!o)return"<"+t+"/>";const[n,s]=o.split(" ");return"<"+t+' style="'+n+'"><color rgb="'+r(s||"C6C6C6")+'"/></'+t+">"};return this.idx(this.borders,"<border>"+t("left")+t("right")+t("top")+t("bottom")+"<diagonal/></border>")}numFmt(e){if(!e)return 0;const t={General:0,0:1,"0.00":2,"#,##0":3,"#,##0.00":4,"0%":9,"0.00%":10,"@":49};if(e in t)return t[e];let o=this.numFmts.indexOf(e);return o<0&&(this.numFmts.push(e),o=this.numFmts.length-1),164+o}get(e){if(null==e)return 0;if("number"==typeof e)return e;const t=JSON.stringify(e);if(this.cache.has(t))return this.cache.get(t);const o=this.font(e.font),n=this.fill(e.fill),r=this.border(e.border),s=this.numFmt(e.fmt),i=e.h||e.v||e.wrap||e.indent||e.shrink?"<alignment"+(e.h?' horizontal="'+e.h+'"':"")+(e.v?' vertical="'+e.v+'"':"")+(e.wrap?' wrapText="1"':"")+(e.indent?' indent="'+e.indent+'"':"")+(e.shrink?' shrinkToFit="1"':"")+"/>":"",a='<xf numFmtId="'+s+'" fontId="'+o+'" fillId="'+n+'" borderId="'+r+'" xfId="0"'+(s?' applyNumberFormat="1"':"")+(o?' applyFont="1"':"")+(n?' applyFill="1"':"")+(r?' applyBorder="1"':"")+(i?' applyAlignment="1">'+i+"</xf>":"/>"),l=this.idx(this.xfs,a);return this.cache.set(t,l),l}dxf(e){return this.idx(this.dxfs,"<dxf>"+(e.color||e.b?"<font>"+(e.b?"<b/>":"")+(e.color?'<color rgb="'+r(e.color)+'"/>':"")+"</font>":"")+(e.fill?'<fill><patternFill patternType="solid"><fgColor rgb="'+r(e.fill)+'"/><bgColor rgb="'+r(e.fill)+'"/></patternFill></fill>':"")+"</dxf>")}xml(){return'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+(this.numFmts.length?'<numFmts count="'+this.numFmts.length+'">'+this.numFmts.map((t,o)=>'<numFmt numFmtId="'+(164+o)+'" formatCode="'+e(t)+'"/>').join("")+"</numFmts>":"")+'<fonts count="'+this.fonts.length+'">'+this.fonts.join("")+'</fonts><fills count="'+this.fills.length+'">'+this.fills.join("")+'</fills><borders count="'+this.borders.length+'">'+this.borders.join("")+'</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+this.xfs.length+'">'+this.xfs.join("")+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="'+this.dxfs.length+'">'+this.dxfs.join("")+'</dxfs><tableStyles count="0"/></styleSheet>'}}class i{constructor(e,t){if(/[\[\]:*?\/\\]/.test(t)||t.length>31||!t.trim())throw new Error("Nom de feuille invalide : "+t);this.wb=e,this.name=t,this.rows=new Map,this.heights={},this.widths={},this.merges=[],this.validations=[],this.cfs=[],this.opts={grid:!1,zoom:100},this.hidden=new Set,this.images=[]}set(e,t,n,r){if("string"==typeof e&&(r=n,n=t,[e,t]=(e=>{const t=/^\$?([A-Z]+)\$?(\d+)$/.exec(e);if(!t)throw new Error("R\xe9f\xe9rence invalide "+e);let o=0;for(const e of t[1])o=26*o+e.charCodeAt(0)-64;return[+t[2],o]})(e)),!Number.isInteger(e)||!Number.isInteger(t)||e<1||t<1||e>1048576||t>16384)throw new Error("Cellule hors limites "+e+","+t);if("number"==typeof n&&!Number.isFinite(n))throw new Error("Montant non num\xe9rique en "+o(e,t));let s=this.rows.get(e);return s||(s=new Map,this.rows.set(e,s)),s.set(t,{v:n,s:this.wb.styles.get(r)}),this}style(e,t,o,n,r){for(let s=e;s<=o;s++)for(let e=t;e<=n;e++){const t=this.rows.get(s),o=t&&t.get(e);this.set(s,e,o?o.v:null,r)}}width(e,t){return this.widths[e]=t,this}height(e,t){return this.heights[e]=t,this}merge(e,t,n,r){return this.merges.push(o(e,t)+":"+o(n,r)),this}freeze(e,t){return this.opts.freeze=[e,t],this}outline(e,t){return(this.lv||(this.lv=new Map)).set(e,t),this}filter(e,t,n,r){return this.opts.filter=o(e,t)+":"+o(Math.max(n,e+1),r),this}list(e,t){return this.validations.push({sqref:e,values:t}),this}cf(e,t,o){return this.cfs.push({sqref:e,formula:t,dxf:this.wb.styles.dxf(o)}),this}print(e){return this.opts.print=e,this}image(e,t){return this.images.push(Object.assign({png:e,col:1,row:1,dx:0,dy:0},t)),this}xml(t){const s=this.opts,i=[];let a=1,l=1;for(const t of[...this.rows.keys()].sort((e,t)=>e-t)){const r=this.rows.get(t),s=[];for(const i of[...r.keys()].sort((e,t)=>e-t)){const{v:c,s:d}=r.get(i),p=o(t,i);a=Math.max(a,t),l=Math.max(l,i);const u=d?' s="'+d+'"':"";if(null==c||""===c)s.push('<c r="'+p+'"'+u+"/>");else if("number"==typeof c)s.push('<c r="'+p+'"'+u+"><v>"+c+"</v></c>");else if("boolean"==typeof c)s.push('<c r="'+p+'"'+u+' t="b"><v>'+(c?1:0)+"</v></c>");else if("object"==typeof c&&void 0!==c.f)s.push('<c r="'+p+'"'+u+"><f>"+e(String(c.f).replace(/^=/,""))+"</f></c>");else if("object"==typeof c&&void 0!==c.d)s.push('<c r="'+p+'"'+u+"><v>"+n(c.d)+"</v></c>");else{const t=String(c).slice(0,32767);s.push('<c r="'+p+'"'+u+' t="inlineStr"><is><t xml:space="preserve">'+e(t)+"</t></is></c>")}}const c=this.heights[t],lv=this.lv&&this.lv.get(t)||0,lv2=this.lv&&this.lv.get(t+1)||0;i.push('<row r="'+t+'"'+(c?' ht="'+c+'" customHeight="1"':"")+(lv?' outlineLevel="'+lv+'"'+(this.opts.replie?' hidden="1"':""):"")+(this.opts.replie&&lv2>lv?' collapsed="1"':"")+">"+s.join("")+"</row>")}for(const e in this.heights)this.rows.has(+e)||i.push('<row r="'+e+'" ht="'+this.heights[e]+'" customHeight="1"/>');i.sort((e,t)=>+/r="(\d+)"/.exec(e)[1]-+/r="(\d+)"/.exec(t)[1]);const c=s.print;let d='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';if(d+="<sheetPr>"+(s.tab?'<tabColor rgb="'+r(s.tab)+'"/>':"")+(this.lv?'<outlinePr summaryBelow="0"/>':"")+(c?'<pageSetUpPr fitToPage="1"/>':"")+"</sheetPr>",d+='<dimension ref="A1:'+o(a,l)+'"/>',d+='<sheetViews><sheetView workbookViewId="0"'+(0===t?' tabSelected="1"':"")+(s.grid?"":' showGridLines="0"')+(100!==s.zoom?' zoomScale="'+s.zoom+'" zoomScaleNormal="'+s.zoom+'"':"")+">",s.freeze){const[e,t]=s.freeze,n=t-1,r=e-1,i=n&&r?"bottomRight":r?"bottomLeft":"topRight";d+="<pane"+(n?' xSplit="'+n+'"':"")+(r?' ySplit="'+r+'"':"")+' topLeftCell="'+o(e,t)+'" activePane="'+i+'" state="frozen"/><selection pane="'+i+'" activeCell="'+o(e,t)+'" sqref="'+o(e,t)+'"/>'}d+='</sheetView></sheetViews><sheetFormatPr defaultRowHeight="13.2"'+(this.lv?' outlineLevelRow="'+[...this.lv.values()].reduce((e,t)=>e>t?e:t,0)+'"':"")+"/>";const p=Object.keys(this.widths).map(Number).sort((e,t)=>e-t);p.length&&(d+="<cols>"+p.map(e=>'<col min="'+e+'" max="'+e+'" width="'+this.widths[e]+'" customWidth="1"'+(this.hidden.has(e)?' hidden="1"':"")+"/>").join("")+"</cols>"),d+="<sheetData>"+i.join("")+"</sheetData>",s.filter&&(d+='<autoFilter ref="'+s.filter+'"/>'),this.merges.length&&(d+='<mergeCells count="'+this.merges.length+'">'+this.merges.map(e=>'<mergeCell ref="'+e+'"/>').join("")+"</mergeCells>");let u=1;for(const t of this.cfs)d+='<conditionalFormatting sqref="'+t.sqref+'"><cfRule type="expression" dxfId="'+t.dxf+'" priority="'+u+++'"><formula>'+e(t.formula)+"</formula></cfRule></conditionalFormatting>";this.validations.length&&(d+='<dataValidations count="'+this.validations.length+'">'+this.validations.map(t=>'<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Valeur" error="Choisissez dans la liste." sqref="'+t.sqref+'"><formula1>&quot;'+e(t.values.join(","))+"&quot;</formula1></dataValidation>").join("")+"</dataValidations>"),c&&(d+='<printOptions horizontalCentered="1"/>'),d+='<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/>';const m=(e,t)=>t?"&"+e+'&"Arial"&8'+String(t).replace(/&/g,"&&"):"";return c&&(d+='<pageSetup paperSize="9" orientation="'+(c.landscape?"landscape":"portrait")+'" fitToWidth="1" fitToHeight="'+(c.onePage?1:0)+'"/><headerFooter><oddFooter>'+e(m("L",c.footer)+m("C",c.mid)+'&R&"Arial"&8Page &P / &N')+"</oddFooter></headerFooter>"),(d+='<ignoredErrors><ignoredError sqref="A1:XFD1048576" numberStoredAsText="1"/></ignoredErrors>'),this.images.length&&(d+='<drawing r:id="rId1"/>'),d+"</worksheet>"}}const a=(()=>{const e=new Uint32Array(256);for(let t=0;t<256;t++){let o=t;for(let e=0;e<8;e++)o=1&o?3988292384^o>>>1:o>>>1;e[t]=o>>>0}return e})(),l=e=>{let t=4294967295;for(let o=0;o<e.length;o++)t=a[255&(t^e[o])]^t>>>8;return(4294967295^t)>>>0};async function c(e){if("undefined"==typeof CompressionStream)return null;try{const t=new CompressionStream("deflate-raw"),o=t.writable.getWriter();o.write(e),o.close();const n=[],r=t.readable.getReader();for(;;){const{done:e,value:t}=await r.read();if(e)break;n.push(t)}const s=new Uint8Array(n.reduce((e,t)=>e+t.length,0));let i=0;for(const e of n)s.set(e,i),i+=e.length;return s}catch(e){return null}}async function d(e){const t=new TextEncoder,o=[],n=[];let r=0;const s=new Date,i=s.getHours()<<11|s.getMinutes()<<5|s.getSeconds()>>1,a=s.getFullYear()-1980<<9|s.getMonth()+1<<5|s.getDate();for(const s of e){const e=t.encode(s.name),d="string"==typeof s.data?t.encode(s.data):s.data,p=l(d),u=await c(d),m=u&&u.length<d.length?8:0,f=m?u:d,h=new DataView(new ArrayBuffer(30));h.setUint32(0,67324752,!0),h.setUint16(4,20,!0),h.setUint16(6,2048,!0),h.setUint16(8,m,!0),h.setUint16(10,i,!0),h.setUint16(12,a,!0),h.setUint32(14,p,!0),h.setUint32(18,f.length,!0),h.setUint32(22,d.length,!0),h.setUint16(26,e.length,!0),h.setUint16(28,0,!0);const g=new DataView(new ArrayBuffer(46));g.setUint32(0,33639248,!0),g.setUint16(4,20,!0),g.setUint16(6,20,!0),g.setUint16(8,2048,!0),g.setUint16(10,m,!0),g.setUint16(12,i,!0),g.setUint16(14,a,!0),g.setUint32(16,p,!0),g.setUint32(20,f.length,!0),g.setUint32(24,d.length,!0),g.setUint16(28,e.length,!0),g.setUint32(42,r,!0),o.push(new Uint8Array(h.buffer),e,f),n.push(new Uint8Array(g.buffer),e),r+=30+e.length+f.length}const d=n.reduce((e,t)=>e+t.length,0),p=new DataView(new ArrayBuffer(22));p.setUint32(0,101010256,!0),p.setUint16(8,e.length,!0),p.setUint16(10,e.length,!0),p.setUint32(12,d,!0),p.setUint32(16,r,!0);const u=[...o,...n,new Uint8Array(p.buffer)],m=new Uint8Array(u.reduce((e,t)=>e+t.length,0));let f=0;for(const e of u)m.set(e,f),f+=e.length;return m}return{Workbook:class{constructor(e={}){this.styles=new s,this.sheets=[],this.meta=e,this.names=[],this.props=[]}sheet(e){const t=new i(this,e);return this.sheets.push(t),t}defineName(e,t,o){const n=String(e),r=String(o).toUpperCase().replace(/\$?([A-Z]+)\$?(\d+)/g,"$$$1$$$2");if(!/^[A-Za-z_][\w.]{0,254}$/.test(n)||/^_xlnm\./i.test(n)||/^([A-Za-z]{1,3}\d+|[RrCc]|[Rr]\d*[Cc]\d*)$/.test(n))throw new Error("Nom d\xe9fini invalide : "+n);if(!/^\$[A-Z]{1,3}\$\d+(:\$[A-Z]{1,3}\$\d+)?$/.test(r))throw new Error("R\xe9f\xe9rence invalide "+o);if(this.names.some(e=>e.name.toLowerCase()===n.toLowerCase()))throw new Error("Nom d\xe9fini en double : "+n);return this.names.push({name:n,sheet:String(t),ref:r}),this}prop(e,t){const o=String(e),n=null==t?"":String(t);if(!o.trim()||o.length>255)throw new Error("Nom de propri\xe9t\xe9 invalide : "+o);const r=this.props.find(e=>e[0].toLowerCase()===o.toLowerCase());return r?r[1]=n:this.props.push([o,n]),this}async build(){const t=this.sheets,o=e=>"'"+e.replace(/'/g,"''")+"'",n=this.props,r=[],s=(e,t,o,n)=>r.push({name:e,ref:t,local:o,hidden:n});t.forEach((e,t)=>{e.opts.filter&&s("_xlnm._FilterDatabase",o(e.name)+"!"+e.opts.filter.replace(/([A-Z]+)(\d+)/g,"$$$1$$$2"),t,!0);const n=e.opts.print;n&&n.area&&s("_xlnm.Print_Area",o(e.name)+"!"+n.area,t),n&&n.titles&&s("_xlnm.Print_Titles",o(e.name)+"!"+n.titles,t)});for(const e of this.names){if(!t.some(t=>t.name===e.sheet))throw new Error("Nom d\xe9fini "+e.name+" : feuille absente ("+e.sheet+")");s(e.name,o(e.sheet)+"!"+e.ref,-1)}const i=e=>e.name.toLowerCase();r.sort((e,t)=>i(e)<i(t)?-1:i(e)>i(t)?1:e.local-t.local);const a=r.map(t=>'<definedName name="'+e(t.name)+'"'+(t.local>=0?' localSheetId="'+t.local+'"':"")+(t.hidden?' hidden="1"':"")+">"+e(t.ref)+"</definedName>"),l=(new Date).toISOString().replace(/\.\d+Z$/,"Z"),c=[{name:"[Content_Types].xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+t.map((e,t)=>'<Override PartName="/xl/worksheets/sheet'+(t+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'+(e.images.length?'<Override PartName="/xl/drawings/drawing'+(t+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>':"")).join("")+'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'+(n.length?'<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>':"")+"</Types>"},{name:"_rels/.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>'+(n.length?'<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>':"")+"</Relationships>"},{name:"docProps/core.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>'+e(this.meta.title||"")+"</dc:title><dc:creator>"+e(this.meta.creator||"")+'</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">'+l+'</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">'+l+"</dcterms:modified></cp:coreProperties>"},{name:"docProps/app.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application></Properties>'},...n.length?[{name:"docProps/custom.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'+n.map(([t,o],n)=>'<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="'+(n+2)+'" name="'+e(t)+'"><vt:lpwstr>'+e(o)+"</vt:lpwstr></property>").join("")+"</Properties>"}]:[],{name:"xl/_rels/workbook.xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+t.map((e,t)=>'<Relationship Id="rId'+(t+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(t+1)+'.xml"/>').join("")+'<Relationship Id="rId'+(t.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'},{name:"xl/workbook.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="15000" activeTab="0"/></bookViews><sheets>'+t.map((t,o)=>'<sheet name="'+e(t.name)+'" sheetId="'+(o+1)+'" r:id="rId'+(o+1)+'"/>').join("")+"</sheets>"+(a.length?"<definedNames>"+a.join("")+"</definedNames>":"")+'<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>'}];t.forEach((e,t)=>c.push({name:"xl/worksheets/sheet"+(t+1)+".xml",data:e.xml(t)}));let p=0;return t.forEach((t,o)=>{if(!t.images.length)return;const n=o+1,r=9525,s=[],i=[];t.images.forEach((t,o)=>{const n=++p;c.push({name:"xl/media/image"+n+".png",data:t.png}),s.push('<Relationship Id="rId'+(o+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image'+n+'.png"/>'),i.push("<xdr:oneCellAnchor><xdr:from><xdr:col>"+(t.col-1)+"</xdr:col><xdr:colOff>"+t.dx*r+"</xdr:colOff><xdr:row>"+(t.row-1)+"</xdr:row><xdr:rowOff>"+t.dy*r+'</xdr:rowOff></xdr:from><xdr:ext cx="'+t.w*r+'" cy="'+t.h*r+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(o+2)+'" name="'+e(t.name||"Image "+n)+'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId'+(o+1)+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+t.w*r+'" cy="'+t.h*r+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>')}),c.push({name:"xl/drawings/drawing"+n+".xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'+i.join("")+"</xdr:wsDr>"}),c.push({name:"xl/drawings/_rels/drawing"+n+".xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+s.join("")+"</Relationships>"}),c.push({name:"xl/worksheets/_rels/sheet"+n+".xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing'+n+'.xml"/></Relationships>'})}),c.push({name:"xl/styles.xml",data:this.styles.xml()}),d(c)}},ref:o,absRef:(e,o)=>"$"+t(o)+"$"+e,colName:t,serial:n,crc32:l,zip:d}})();
+  const MS = (()=>{const e={PRUNE:"672B47",FONCE:"370D25",BORDEAUX:"914053",CORAIL:"D26060",TEINTE:"E2E2E2",TEINTE2:"F5F5F5",GRIS_FOND:"F5F5F5",FILET:"E2E2E2",GRIS:"707070",KPI:"F5F5F5",ROUGE:"E2231A",ROSE:"FAD3D1",VERT:"1E7B4F",VERT_BG:"E8F5EE",AMBRE:"B45309",AMBRE_BG:"FFF7E6",SAISIE:"F2F2F2"},t='#,##0.00;\\-#,##0.00;""',o='#,##0.00;\\-#,##0.00;"-"',n='#,##0.00 "\u20ac";\\-#,##0.00 "\u20ac";0.00 "\u20ac"',r='0.0%;\\-0.0%;""',s="dd/mm/yyyy",i="thin "+e.FILET,a={top:"thin "+e.FONCE,bottom:"medium "+e.PRUNE},l="FFFFFF",c={title:{font:{b:!0,sz:16,color:e.FONCE},v:"center"},sub:{font:{b:!0,sz:10,color:e.PRUNE}},note:{font:{sz:8,color:e.GRIS},wrap:!0,v:"top"},noteL:{font:{sz:8,color:e.GRIS}},noteB:{font:{b:!0,sz:8,color:e.GRIS}},rule:{font:{sz:8,color:e.GRIS},border:{bottom:"medium "+e.PRUNE}},brand:{font:{sz:8,color:e.GRIS},h:"right",v:"top",wrap:!0},secT:{font:{b:!0,sz:10.5,color:e.FONCE},v:"bottom",border:{bottom:"thin "+e.PRUNE}},subsec:{font:{b:!0,sz:9,color:e.PRUNE}},keyL:{font:{sz:9,color:e.GRIS},border:{bottom:i}},inp:{font:{sz:9},fill:e.SAISIE,border:{bottom:i}},inpWrap:{font:{sz:9},fill:e.SAISIE,border:{all:i},wrap:!0,v:"top"},th:{font:{b:!0,sz:9,color:l},fill:e.FONCE,h:"center",v:"center",wrap:!0},thl:{font:{b:!0,sz:9,color:l},fill:e.FONCE,h:"left",v:"center",wrap:!0,indent:1},thB:{font:{b:!0,sz:9,color:l},fill:e.PRUNE,h:"left",v:"center",indent:1},thG:{font:{b:!0,sz:8,color:e.GRIS},h:"center",v:"center",wrap:!0,border:{bottom:"thin "+e.GRIS}},td:{font:{sz:9},border:{bottom:i}},tdB:{font:{b:!0,sz:9},border:{bottom:i}},tdGris:{font:{sz:9,color:e.GRIS},border:{bottom:i}},tdc:{font:{sz:9},border:{bottom:i},h:"center"},tdWrap:{font:{sz:8.5,color:e.GRIS},border:{bottom:i},wrap:!0,v:"center"},num:{font:{sz:9},fmt:o,border:{bottom:i}},numB:{font:{b:!0,sz:9},fmt:o,border:{bottom:i}},numGris:{font:{sz:9,color:e.GRIS},fmt:t,border:{bottom:i}},numInp:{font:{sz:9},fmt:t,fill:e.SAISIE,border:{bottom:i}},pct:{font:{sz:9},fmt:r,border:{bottom:i}},date:{font:{sz:9},fmt:s,border:{bottom:i},h:"left"},incl:{font:{b:!0,sz:9},fill:e.SAISIE,border:{bottom:i},h:"center"},hi:{font:{b:!0,sz:9.5},fill:e.KPI,border:{top:i,bottom:"thin "+e.FONCE}},hiNum:{font:{b:!0,sz:9.5},fill:e.KPI,fmt:o,border:{top:i,bottom:"thin "+e.FONCE}},tot:{font:{b:!0,sz:9.5},fill:e.TEINTE,v:"center",border:a},totNum:{font:{b:!0,sz:9.5},fill:e.TEINTE,fmt:o,v:"center",border:a},totEur:{font:{b:!0,sz:9.5},fill:e.TEINTE,fmt:n,v:"center",border:a},kpiL:{font:{b:!0,sz:7.5,color:e.GRIS},fill:e.KPI,v:"bottom",indent:1},kpiV:{font:{b:!0,sz:13,color:e.FONCE},fill:e.KPI,fmt:"#,##0.00;\\-#,##0.00;0.00",h:"left",v:"center",indent:1},kpiT:{font:{b:!0,sz:10,color:e.FONCE},fill:e.KPI,h:"left",v:"center",indent:1,shrink:!0},kpiIn:{font:{b:!0,sz:10,color:e.FONCE},fill:e.SAISIE,h:"left",v:"center",indent:1,shrink:!0,border:{bottom:i}},kpiS:{font:{b:!0,sz:11,color:e.FONCE},fill:e.KPI,h:"left",v:"center",indent:1},status:{font:{b:!0,sz:9.5},h:"center",v:"center",fill:e.TEINTE,border:a},ok:{font:{b:!0,sz:9,color:e.VERT},border:{bottom:i}},ko:{font:{b:!0,sz:9,color:e.ROUGE},border:{bottom:i}},warn:{font:{b:!0,sz:9,color:e.AMBRE},border:{bottom:i}}},d={ok:{color:e.VERT,fill:e.VERT_BG,b:!0},ko:{color:e.ROUGE,fill:e.ROSE,b:!0},warn:{color:e.AMBRE,fill:e.AMBRE_BG,b:!0},okT:{color:e.VERT,b:!0},koT:{color:e.ROUGE,b:!0},warnT:{color:e.AMBRE,b:!0},off:{color:"A9A9A9"}},p=()=>Uint8Array.from(atob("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"),e=>e.charCodeAt(0)),u=e=>String(e).padStart(2,"0"),m=e=>u(e.getDate())+"/"+u(e.getMonth()+1)+"/"+e.getFullYear();function f(e,t,o,n,r,s){e.set(t,o,r,s);for(let r=o+1;r<=n;r++)e.set(t,r,null,s);n>o&&e.merge(t,o,t,n)}return{K:e,S:c,DXF:d,NUM:t,NUMD:o,EUR:n,PCT:r,DATE:s,logo:p,mset:f,header:function(t,o){const n=o.lastCol,r=o.brandFrom||Math.max(1,n-1);t.image(p(),{col:1,row:1,dx:5,dy:12,w:228,h:36,name:"Logo Moore"}),t.height(1,40),f(t,1,r,n,"Moore Walcourt\n\xc9tabli le "+m(o.date||new Date),c.brand),t.set(2,1,o.title,c.title),t.height(2,24),o.subtitle&&t.set(3,1,o.subtitle,c.sub),t.height(3,16);for(let e=1;e<=n;e++)t.set(4,e,1===e&&o.note||null,c.rule);return t.height(5,8),t.opts.tab=void 0===o.tab?e.FONCE:o.tab,6},kpi:function(e,t,o){e.height(t,16),e.height(t+1,26);for(const[n,r,s,i,a]of o)f(e,t,n,r,s,c.kpiL),f(e,t+1,n,r,i,a||c.kpiV)},secTitle:function(e,t,o,n,r){for(let s=o;s<=n;s++)e.set(t,s,s===o?r:null,c.secT);e.height(t,20)},thRow:function(e,t,o,n,r){n.forEach((n,s)=>e.set(t,o+s,n,(r||1)>s?c.thl:c.th)),e.height(t,18)},statusCF:function(e,t,o,n){const r=n?[d.okT,d.koT,d.warnT]:[d.ok,d.ko,d.warn];e.cf(t,o+'="Concordant"',r[0]),e.cf(t,o+'="\xc9cart justifi\xe9"',r[0]),e.cf(t,o+'="\xc9cart \xe0 justifier"',r[1]),e.cf(t,"LEFT("+o+',11)="\xc0 compl\xe9ter"',r[2])},q:e=>"'"+e.replace(/'/g,"''")+"'",dateFr:m,dateTimeFr:e=>m(e)+" \xe0 "+u(e.getHours())+"h"+u(e.getMinutes())}})();
+
 
   async function outilCompteProvisions() {
-  'use strict';
-  const VERSION = 'v1.4.2';
   const HOST_ID = 'moore-mmf-compte-provisions';
 
   // ---------------------------------------------------------------- outils
-  const clean = s => String(s ?? '').replace(/[\s  ]+/g, ' ').trim();
-  const txt = el => (el ? clean(el.innerText || el.textContent) : '');
-  const simple = s => clean(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
   // « 1.234,56 € » -> 1234.56 ; « - » ou vide -> null
   const montant = s => {
     const m = String(s ?? '').replace(/[\s  ]/g, '').match(/[-−]?\d[\d.]*(?:,\d+)?/);
@@ -25,41 +82,16 @@
   };
   const xlNombre = n => (n == null ? '' : n.toFixed(2).replace('.', ','));
   const affiche = n => {
-    if (n == null) return '—';
+    if (n == null) return '-';
     const [e, d] = Math.abs(n).toFixed(2).split('.');
     return (n < 0 ? '-' : '') + e.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d + ' €';
   };
   // Texte que Excel ne doit pas transformer (formule, zéro de tête comme 0123.456.789, nombre trop long)
   const xlTexte = s => (/^[=+\-@]/.test(s) || /^\d{9,}$/.test(s) || /^0\d/.test(s) ? "'" + s : s);
 
-  // « 31 juillet 2026 » / « 1er août 2026 » / « 08/09/2026 » -> « 31/07/2026 »
-  const MOIS = [/^jan/, /^f.{0,2}v|^feb/, /^mar|^maa/, /^av|^apr/, /^ma[iy]|^mei/, /^juin|^jun/,
-                /^juil|^jul/, /^ao|^aug/, /^sep/, /^oct|^okt/, /^nov/, /^d.{0,2}c/];
-  const dateFR = s => {
-    const t = simple(s);
-    let m = t.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
-    if (m) return `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[3]}`;
-    m = t.match(/(\d{1,2})(?:er)?\s+(\S+)\s+(\d{4})/);
-    if (!m) return clean(s);
-    const i = MOIS.findIndex(re => re.test(m[2]));
-    return i < 0 ? clean(s) : `${m[1].padStart(2, '0')}/${String(i + 1).padStart(2, '0')}/${m[3]}`;
-  };
+  // date lue à l'écran -> « 31/07/2026 » (texte gardé tel quel s'il n'est pas une date)
+  const dateFR = s => { const d = jourMoisAn(s); return d ? d.join('/') : clean(s); };
   const triDate = d => { const m = String(d).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + m[2] + m[1] : '99999999'; };
-
-  const pause = ms => new Promise(r => setTimeout(r, ms));
-  const attendre = async (test, ms) => {
-    const fin = Date.now() + ms;
-    for (;;) { const v = test(); if (v) return v; if (Date.now() > fin) return null; await pause(150); }
-  };
-  // Petit message en haut à droite pendant une lecture
-  const bulle = texte => {
-    const d = document.createElement('div');
-    d.textContent = texte;
-    d.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;background:#370D25;color:#fff;' +
-      'font:600 13px/1.4 system-ui,Segoe UI,Arial,sans-serif;padding:10px 14px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)';
-    document.body.appendChild(d);
-    return d;
-  };
 
   const pad = n => String(n).padStart(2, '0');
   const now = new Date();
@@ -80,18 +112,8 @@
 
   const avert = [];
 
-  // ------------------------------------------------- Excel aux couleurs de Moore
-  // Bibliothèque Excel et styles repris tels quels du favori Moore - Odoo 3.3.6 : mêmes logo,
-  // couleurs, en-tête, fiche du dossier et chiffres clés que les concordances et le grand livre.
-  const XL = (()=>{const e=e=>String(e).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\ufffe\uffff]/g,"").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g,"$1").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"),t=e=>{let t="";for(;e>0;e=Math.floor((e-1)/26))t=String.fromCharCode(65+(e-1)%26)+t;return t},o=(e,o)=>t(o)+e,n=e=>{const[t,o,n]=e.split("-").map(Number);return(Date.UTC(t,o-1,n)-Date.UTC(1899,11,30))/864e5},r=e=>"FF"+String(e).replace("#","").toUpperCase();class s{constructor(){this.fonts=['<font><sz val="10"/><color rgb="FF370D25"/><name val="Arial"/><family val="2"/></font>'],this.fills=['<fill><patternFill patternType="none"/></fill>','<fill><patternFill patternType="gray125"/></fill>'],this.borders=["<border><left/><right/><top/><bottom/><diagonal/></border>"],this.numFmts=[],this.xfs=['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'],this.dxfs=[],this.cache=new Map}idx(e,t){let o=e.indexOf(t);return o<0&&(e.push(t),o=e.length-1),o}font(e={}){return this.idx(this.fonts,"<font>"+(e.b?"<b/>":"")+(e.i?"<i/>":"")+(e.u?"<u/>":"")+'<sz val="'+(e.sz||10)+'"/><color rgb="'+r(e.color||"370D25")+'"/><name val="'+(e.name||"Arial")+'"/><family val="2"/></font>')}fill(e){return e?this.idx(this.fills,'<fill><patternFill patternType="solid"><fgColor rgb="'+r(e)+'"/><bgColor indexed="64"/></patternFill></fill>'):0}border(e){if(!e)return 0;const t=t=>{const o=e[t]||e.all;if(!o)return"<"+t+"/>";const[n,s]=o.split(" ");return"<"+t+' style="'+n+'"><color rgb="'+r(s||"C6C6C6")+'"/></'+t+">"};return this.idx(this.borders,"<border>"+t("left")+t("right")+t("top")+t("bottom")+"<diagonal/></border>")}numFmt(e){if(!e)return 0;const t={General:0,0:1,"0.00":2,"#,##0":3,"#,##0.00":4,"0%":9,"0.00%":10,"@":49};if(e in t)return t[e];let o=this.numFmts.indexOf(e);return o<0&&(this.numFmts.push(e),o=this.numFmts.length-1),164+o}get(e){if(null==e)return 0;if("number"==typeof e)return e;const t=JSON.stringify(e);if(this.cache.has(t))return this.cache.get(t);const o=this.font(e.font),n=this.fill(e.fill),r=this.border(e.border),s=this.numFmt(e.fmt),i=e.h||e.v||e.wrap||e.indent||e.shrink?"<alignment"+(e.h?' horizontal="'+e.h+'"':"")+(e.v?' vertical="'+e.v+'"':"")+(e.wrap?' wrapText="1"':"")+(e.indent?' indent="'+e.indent+'"':"")+(e.shrink?' shrinkToFit="1"':"")+"/>":"",a='<xf numFmtId="'+s+'" fontId="'+o+'" fillId="'+n+'" borderId="'+r+'" xfId="0"'+(s?' applyNumberFormat="1"':"")+(o?' applyFont="1"':"")+(n?' applyFill="1"':"")+(r?' applyBorder="1"':"")+(i?' applyAlignment="1">'+i+"</xf>":"/>"),l=this.idx(this.xfs,a);return this.cache.set(t,l),l}dxf(e){return this.idx(this.dxfs,"<dxf>"+(e.color||e.b?"<font>"+(e.b?"<b/>":"")+(e.color?'<color rgb="'+r(e.color)+'"/>':"")+"</font>":"")+(e.fill?'<fill><patternFill patternType="solid"><fgColor rgb="'+r(e.fill)+'"/><bgColor rgb="'+r(e.fill)+'"/></patternFill></fill>':"")+"</dxf>")}xml(){return'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+(this.numFmts.length?'<numFmts count="'+this.numFmts.length+'">'+this.numFmts.map((t,o)=>'<numFmt numFmtId="'+(164+o)+'" formatCode="'+e(t)+'"/>').join("")+"</numFmts>":"")+'<fonts count="'+this.fonts.length+'">'+this.fonts.join("")+'</fonts><fills count="'+this.fills.length+'">'+this.fills.join("")+'</fills><borders count="'+this.borders.length+'">'+this.borders.join("")+'</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="'+this.xfs.length+'">'+this.xfs.join("")+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="'+this.dxfs.length+'">'+this.dxfs.join("")+'</dxfs><tableStyles count="0"/></styleSheet>'}}class i{constructor(e,t){if(/[\[\]:*?\/\\]/.test(t)||t.length>31||!t.trim())throw new Error("Nom de feuille invalide : "+t);this.wb=e,this.name=t,this.rows=new Map,this.heights={},this.widths={},this.merges=[],this.validations=[],this.cfs=[],this.opts={grid:!1,zoom:100},this.hidden=new Set,this.images=[]}set(e,t,n,r){if("string"==typeof e&&(r=n,n=t,[e,t]=(e=>{const t=/^\$?([A-Z]+)\$?(\d+)$/.exec(e);if(!t)throw new Error("R\xe9f\xe9rence invalide "+e);let o=0;for(const e of t[1])o=26*o+e.charCodeAt(0)-64;return[+t[2],o]})(e)),!Number.isInteger(e)||!Number.isInteger(t)||e<1||t<1||e>1048576||t>16384)throw new Error("Cellule hors limites "+e+","+t);if("number"==typeof n&&!Number.isFinite(n))throw new Error("Montant non num\xe9rique en "+o(e,t));let s=this.rows.get(e);return s||(s=new Map,this.rows.set(e,s)),s.set(t,{v:n,s:this.wb.styles.get(r)}),this}style(e,t,o,n,r){for(let s=e;s<=o;s++)for(let e=t;e<=n;e++){const t=this.rows.get(s),o=t&&t.get(e);this.set(s,e,o?o.v:null,r)}}width(e,t){return this.widths[e]=t,this}height(e,t){return this.heights[e]=t,this}merge(e,t,n,r){return this.merges.push(o(e,t)+":"+o(n,r)),this}freeze(e,t){return this.opts.freeze=[e,t],this}outline(e,t){return(this.lv||(this.lv=new Map)).set(e,t),this}filter(e,t,n,r){return this.opts.filter=o(e,t)+":"+o(Math.max(n,e+1),r),this}list(e,t){return this.validations.push({sqref:e,values:t}),this}cf(e,t,o){return this.cfs.push({sqref:e,formula:t,dxf:this.wb.styles.dxf(o)}),this}print(e){return this.opts.print=e,this}image(e,t){return this.images.push(Object.assign({png:e,col:1,row:1,dx:0,dy:0},t)),this}xml(t){const s=this.opts,i=[];let a=1,l=1;for(const t of[...this.rows.keys()].sort((e,t)=>e-t)){const r=this.rows.get(t),s=[];for(const i of[...r.keys()].sort((e,t)=>e-t)){const{v:c,s:d}=r.get(i),p=o(t,i);a=Math.max(a,t),l=Math.max(l,i);const u=d?' s="'+d+'"':"";if(null==c||""===c)s.push('<c r="'+p+'"'+u+"/>");else if("number"==typeof c)s.push('<c r="'+p+'"'+u+"><v>"+c+"</v></c>");else if("boolean"==typeof c)s.push('<c r="'+p+'"'+u+' t="b"><v>'+(c?1:0)+"</v></c>");else if("object"==typeof c&&void 0!==c.f)s.push('<c r="'+p+'"'+u+"><f>"+e(String(c.f).replace(/^=/,""))+"</f></c>");else if("object"==typeof c&&void 0!==c.d)s.push('<c r="'+p+'"'+u+"><v>"+n(c.d)+"</v></c>");else{const t=String(c).slice(0,32767);s.push('<c r="'+p+'"'+u+' t="inlineStr"><is><t xml:space="preserve">'+e(t)+"</t></is></c>")}}const c=this.heights[t],lv=this.lv&&this.lv.get(t)||0,lv2=this.lv&&this.lv.get(t+1)||0;i.push('<row r="'+t+'"'+(c?' ht="'+c+'" customHeight="1"':"")+(lv?' outlineLevel="'+lv+'"'+(this.opts.replie?' hidden="1"':""):"")+(this.opts.replie&&lv2>lv?' collapsed="1"':"")+">"+s.join("")+"</row>")}for(const e in this.heights)this.rows.has(+e)||i.push('<row r="'+e+'" ht="'+this.heights[e]+'" customHeight="1"/>');i.sort((e,t)=>+/r="(\d+)"/.exec(e)[1]-+/r="(\d+)"/.exec(t)[1]);const c=s.print;let d='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">';if(d+="<sheetPr>"+(s.tab?'<tabColor rgb="'+r(s.tab)+'"/>':"")+(this.lv?'<outlinePr summaryBelow="0"/>':"")+(c?'<pageSetUpPr fitToPage="1"/>':"")+"</sheetPr>",d+='<dimension ref="A1:'+o(a,l)+'"/>',d+='<sheetViews><sheetView workbookViewId="0"'+(0===t?' tabSelected="1"':"")+(s.grid?"":' showGridLines="0"')+(100!==s.zoom?' zoomScale="'+s.zoom+'" zoomScaleNormal="'+s.zoom+'"':"")+">",s.freeze){const[e,t]=s.freeze,n=t-1,r=e-1,i=n&&r?"bottomRight":r?"bottomLeft":"topRight";d+="<pane"+(n?' xSplit="'+n+'"':"")+(r?' ySplit="'+r+'"':"")+' topLeftCell="'+o(e,t)+'" activePane="'+i+'" state="frozen"/><selection pane="'+i+'" activeCell="'+o(e,t)+'" sqref="'+o(e,t)+'"/>'}d+='</sheetView></sheetViews><sheetFormatPr defaultRowHeight="13.2"'+(this.lv?' outlineLevelRow="'+[...this.lv.values()].reduce((e,t)=>e>t?e:t,0)+'"':"")+"/>";const p=Object.keys(this.widths).map(Number).sort((e,t)=>e-t);p.length&&(d+="<cols>"+p.map(e=>'<col min="'+e+'" max="'+e+'" width="'+this.widths[e]+'" customWidth="1"'+(this.hidden.has(e)?' hidden="1"':"")+"/>").join("")+"</cols>"),d+="<sheetData>"+i.join("")+"</sheetData>",s.filter&&(d+='<autoFilter ref="'+s.filter+'"/>'),this.merges.length&&(d+='<mergeCells count="'+this.merges.length+'">'+this.merges.map(e=>'<mergeCell ref="'+e+'"/>').join("")+"</mergeCells>");let u=1;for(const t of this.cfs)d+='<conditionalFormatting sqref="'+t.sqref+'"><cfRule type="expression" dxfId="'+t.dxf+'" priority="'+u+++'"><formula>'+e(t.formula)+"</formula></cfRule></conditionalFormatting>";this.validations.length&&(d+='<dataValidations count="'+this.validations.length+'">'+this.validations.map(t=>'<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Valeur" error="Choisissez dans la liste." sqref="'+t.sqref+'"><formula1>&quot;'+e(t.values.join(","))+"&quot;</formula1></dataValidation>").join("")+"</dataValidations>"),c&&(d+='<printOptions horizontalCentered="1"/>'),d+='<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/>';const m=(e,t)=>t?"&"+e+'&"Arial"&8'+String(t).replace(/&/g,"&&"):"";return c&&(d+='<pageSetup paperSize="9" orientation="'+(c.landscape?"landscape":"portrait")+'" fitToWidth="1" fitToHeight="'+(c.onePage?1:0)+'"/><headerFooter><oddFooter>'+e(m("L",c.footer)+m("C",c.mid)+'&R&"Arial"&8Page &P / &N')+"</oddFooter></headerFooter>"),(d+='<ignoredErrors><ignoredError sqref="A1:XFD1048576" numberStoredAsText="1"/></ignoredErrors>'),this.images.length&&(d+='<drawing r:id="rId1"/>'),d+"</worksheet>"}}const a=(()=>{const e=new Uint32Array(256);for(let t=0;t<256;t++){let o=t;for(let e=0;e<8;e++)o=1&o?3988292384^o>>>1:o>>>1;e[t]=o>>>0}return e})(),l=e=>{let t=4294967295;for(let o=0;o<e.length;o++)t=a[255&(t^e[o])]^t>>>8;return(4294967295^t)>>>0};async function c(e){if("undefined"==typeof CompressionStream)return null;try{const t=new CompressionStream("deflate-raw"),o=t.writable.getWriter();o.write(e),o.close();const n=[],r=t.readable.getReader();for(;;){const{done:e,value:t}=await r.read();if(e)break;n.push(t)}const s=new Uint8Array(n.reduce((e,t)=>e+t.length,0));let i=0;for(const e of n)s.set(e,i),i+=e.length;return s}catch(e){return null}}async function d(e){const t=new TextEncoder,o=[],n=[];let r=0;const s=new Date,i=s.getHours()<<11|s.getMinutes()<<5|s.getSeconds()>>1,a=s.getFullYear()-1980<<9|s.getMonth()+1<<5|s.getDate();for(const s of e){const e=t.encode(s.name),d="string"==typeof s.data?t.encode(s.data):s.data,p=l(d),u=await c(d),m=u&&u.length<d.length?8:0,f=m?u:d,h=new DataView(new ArrayBuffer(30));h.setUint32(0,67324752,!0),h.setUint16(4,20,!0),h.setUint16(6,2048,!0),h.setUint16(8,m,!0),h.setUint16(10,i,!0),h.setUint16(12,a,!0),h.setUint32(14,p,!0),h.setUint32(18,f.length,!0),h.setUint32(22,d.length,!0),h.setUint16(26,e.length,!0),h.setUint16(28,0,!0);const g=new DataView(new ArrayBuffer(46));g.setUint32(0,33639248,!0),g.setUint16(4,20,!0),g.setUint16(6,20,!0),g.setUint16(8,2048,!0),g.setUint16(10,m,!0),g.setUint16(12,i,!0),g.setUint16(14,a,!0),g.setUint32(16,p,!0),g.setUint32(20,f.length,!0),g.setUint32(24,d.length,!0),g.setUint16(28,e.length,!0),g.setUint32(42,r,!0),o.push(new Uint8Array(h.buffer),e,f),n.push(new Uint8Array(g.buffer),e),r+=30+e.length+f.length}const d=n.reduce((e,t)=>e+t.length,0),p=new DataView(new ArrayBuffer(22));p.setUint32(0,101010256,!0),p.setUint16(8,e.length,!0),p.setUint16(10,e.length,!0),p.setUint32(12,d,!0),p.setUint32(16,r,!0);const u=[...o,...n,new Uint8Array(p.buffer)],m=new Uint8Array(u.reduce((e,t)=>e+t.length,0));let f=0;for(const e of u)m.set(e,f),f+=e.length;return m}return{Workbook:class{constructor(e={}){this.styles=new s,this.sheets=[],this.meta=e,this.names=[],this.props=[]}sheet(e){const t=new i(this,e);return this.sheets.push(t),t}defineName(e,t,o){const n=String(e),r=String(o).toUpperCase().replace(/\$?([A-Z]+)\$?(\d+)/g,"$$$1$$$2");if(!/^[A-Za-z_][\w.]{0,254}$/.test(n)||/^_xlnm\./i.test(n)||/^([A-Za-z]{1,3}\d+|[RrCc]|[Rr]\d*[Cc]\d*)$/.test(n))throw new Error("Nom d\xe9fini invalide : "+n);if(!/^\$[A-Z]{1,3}\$\d+(:\$[A-Z]{1,3}\$\d+)?$/.test(r))throw new Error("R\xe9f\xe9rence invalide "+o);if(this.names.some(e=>e.name.toLowerCase()===n.toLowerCase()))throw new Error("Nom d\xe9fini en double : "+n);return this.names.push({name:n,sheet:String(t),ref:r}),this}prop(e,t){const o=String(e),n=null==t?"":String(t);if(!o.trim()||o.length>255)throw new Error("Nom de propri\xe9t\xe9 invalide : "+o);const r=this.props.find(e=>e[0].toLowerCase()===o.toLowerCase());return r?r[1]=n:this.props.push([o,n]),this}async build(){const t=this.sheets,o=e=>"'"+e.replace(/'/g,"''")+"'",n=this.props,r=[],s=(e,t,o,n)=>r.push({name:e,ref:t,local:o,hidden:n});t.forEach((e,t)=>{e.opts.filter&&s("_xlnm._FilterDatabase",o(e.name)+"!"+e.opts.filter.replace(/([A-Z]+)(\d+)/g,"$$$1$$$2"),t,!0);const n=e.opts.print;n&&n.area&&s("_xlnm.Print_Area",o(e.name)+"!"+n.area,t),n&&n.titles&&s("_xlnm.Print_Titles",o(e.name)+"!"+n.titles,t)});for(const e of this.names){if(!t.some(t=>t.name===e.sheet))throw new Error("Nom d\xe9fini "+e.name+" : feuille absente ("+e.sheet+")");s(e.name,o(e.sheet)+"!"+e.ref,-1)}const i=e=>e.name.toLowerCase();r.sort((e,t)=>i(e)<i(t)?-1:i(e)>i(t)?1:e.local-t.local);const a=r.map(t=>'<definedName name="'+e(t.name)+'"'+(t.local>=0?' localSheetId="'+t.local+'"':"")+(t.hidden?' hidden="1"':"")+">"+e(t.ref)+"</definedName>"),l=(new Date).toISOString().replace(/\.\d+Z$/,"Z"),c=[{name:"[Content_Types].xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+t.map((e,t)=>'<Override PartName="/xl/worksheets/sheet'+(t+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'+(e.images.length?'<Override PartName="/xl/drawings/drawing'+(t+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>':"")).join("")+'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>'+(n.length?'<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>':"")+"</Types>"},{name:"_rels/.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>'+(n.length?'<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>':"")+"</Relationships>"},{name:"docProps/core.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>'+e(this.meta.title||"")+"</dc:title><dc:creator>"+e(this.meta.creator||"")+'</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">'+l+'</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">'+l+"</dcterms:modified></cp:coreProperties>"},{name:"docProps/app.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Excel</Application></Properties>'},...n.length?[{name:"docProps/custom.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'+n.map(([t,o],n)=>'<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="'+(n+2)+'" name="'+e(t)+'"><vt:lpwstr>'+e(o)+"</vt:lpwstr></property>").join("")+"</Properties>"}]:[],{name:"xl/_rels/workbook.xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+t.map((e,t)=>'<Relationship Id="rId'+(t+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(t+1)+'.xml"/>').join("")+'<Relationship Id="rId'+(t.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'},{name:"xl/workbook.xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="15000" activeTab="0"/></bookViews><sheets>'+t.map((t,o)=>'<sheet name="'+e(t.name)+'" sheetId="'+(o+1)+'" r:id="rId'+(o+1)+'"/>').join("")+"</sheets>"+(a.length?"<definedNames>"+a.join("")+"</definedNames>":"")+'<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>'}];t.forEach((e,t)=>c.push({name:"xl/worksheets/sheet"+(t+1)+".xml",data:e.xml(t)}));let p=0;return t.forEach((t,o)=>{if(!t.images.length)return;const n=o+1,r=9525,s=[],i=[];t.images.forEach((t,o)=>{const n=++p;c.push({name:"xl/media/image"+n+".png",data:t.png}),s.push('<Relationship Id="rId'+(o+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image'+n+'.png"/>'),i.push("<xdr:oneCellAnchor><xdr:from><xdr:col>"+(t.col-1)+"</xdr:col><xdr:colOff>"+t.dx*r+"</xdr:colOff><xdr:row>"+(t.row-1)+"</xdr:row><xdr:rowOff>"+t.dy*r+'</xdr:rowOff></xdr:from><xdr:ext cx="'+t.w*r+'" cy="'+t.h*r+'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(o+2)+'" name="'+e(t.name||"Image "+n)+'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId'+(o+1)+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+t.w*r+'" cy="'+t.h*r+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>')}),c.push({name:"xl/drawings/drawing"+n+".xml",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'+i.join("")+"</xdr:wsDr>"}),c.push({name:"xl/drawings/_rels/drawing"+n+".xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+s.join("")+"</Relationships>"}),c.push({name:"xl/worksheets/_rels/sheet"+n+".xml.rels",data:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing'+n+'.xml"/></Relationships>'})}),c.push({name:"xl/styles.xml",data:this.styles.xml()}),d(c)}},ref:o,absRef:(e,o)=>"$"+t(o)+"$"+e,colName:t,serial:n,crc32:l,zip:d}})();
-  const MS = (()=>{const e={PRUNE:"672B47",FONCE:"370D25",BORDEAUX:"914053",CORAIL:"D26060",TEINTE:"E2E2E2",TEINTE2:"F5F5F5",GRIS_FOND:"F5F5F5",FILET:"E2E2E2",GRIS:"707070",KPI:"F5F5F5",ROUGE:"E2231A",ROSE:"FAD3D1",VERT:"1E7B4F",VERT_BG:"E8F5EE",AMBRE:"B45309",AMBRE_BG:"FFF7E6",SAISIE:"F2F2F2"},t='#,##0.00;\\-#,##0.00;""',o='#,##0.00;\\-#,##0.00;"-"',n='#,##0.00 "\u20ac";\\-#,##0.00 "\u20ac";0.00 "\u20ac"',r='0.0%;\\-0.0%;""',s="dd/mm/yyyy",i="thin "+e.FILET,a={top:"thin "+e.FONCE,bottom:"medium "+e.PRUNE},l="FFFFFF",c={title:{font:{b:!0,sz:16,color:e.FONCE},v:"center"},sub:{font:{b:!0,sz:10,color:e.PRUNE}},note:{font:{sz:8,color:e.GRIS},wrap:!0,v:"top"},noteL:{font:{sz:8,color:e.GRIS}},noteB:{font:{b:!0,sz:8,color:e.GRIS}},rule:{font:{sz:8,color:e.GRIS},border:{bottom:"medium "+e.PRUNE}},brand:{font:{sz:8,color:e.GRIS},h:"right",v:"top",wrap:!0},secT:{font:{b:!0,sz:10.5,color:e.FONCE},v:"bottom",border:{bottom:"thin "+e.PRUNE}},subsec:{font:{b:!0,sz:9,color:e.PRUNE}},keyL:{font:{sz:9,color:e.GRIS},border:{bottom:i}},inp:{font:{sz:9},fill:e.SAISIE,border:{bottom:i}},inpWrap:{font:{sz:9},fill:e.SAISIE,border:{all:i},wrap:!0,v:"top"},th:{font:{b:!0,sz:9,color:l},fill:e.FONCE,h:"center",v:"center",wrap:!0},thl:{font:{b:!0,sz:9,color:l},fill:e.FONCE,h:"left",v:"center",wrap:!0,indent:1},thB:{font:{b:!0,sz:9,color:l},fill:e.PRUNE,h:"left",v:"center",indent:1},thG:{font:{b:!0,sz:8,color:e.GRIS},h:"center",v:"center",wrap:!0,border:{bottom:"thin "+e.GRIS}},td:{font:{sz:9},border:{bottom:i}},tdB:{font:{b:!0,sz:9},border:{bottom:i}},tdGris:{font:{sz:9,color:e.GRIS},border:{bottom:i}},tdc:{font:{sz:9},border:{bottom:i},h:"center"},tdWrap:{font:{sz:8.5,color:e.GRIS},border:{bottom:i},wrap:!0,v:"center"},num:{font:{sz:9},fmt:o,border:{bottom:i}},numB:{font:{b:!0,sz:9},fmt:o,border:{bottom:i}},numGris:{font:{sz:9,color:e.GRIS},fmt:t,border:{bottom:i}},numInp:{font:{sz:9},fmt:t,fill:e.SAISIE,border:{bottom:i}},pct:{font:{sz:9},fmt:r,border:{bottom:i}},date:{font:{sz:9},fmt:s,border:{bottom:i},h:"left"},incl:{font:{b:!0,sz:9},fill:e.SAISIE,border:{bottom:i},h:"center"},hi:{font:{b:!0,sz:9.5},fill:e.KPI,border:{top:i,bottom:"thin "+e.FONCE}},hiNum:{font:{b:!0,sz:9.5},fill:e.KPI,fmt:o,border:{top:i,bottom:"thin "+e.FONCE}},tot:{font:{b:!0,sz:9.5},fill:e.TEINTE,v:"center",border:a},totNum:{font:{b:!0,sz:9.5},fill:e.TEINTE,fmt:o,v:"center",border:a},totEur:{font:{b:!0,sz:9.5},fill:e.TEINTE,fmt:n,v:"center",border:a},kpiL:{font:{b:!0,sz:7.5,color:e.GRIS},fill:e.KPI,v:"bottom",indent:1},kpiV:{font:{b:!0,sz:13,color:e.FONCE},fill:e.KPI,fmt:"#,##0.00;\\-#,##0.00;0.00",h:"left",v:"center",indent:1},kpiT:{font:{b:!0,sz:10,color:e.FONCE},fill:e.KPI,h:"left",v:"center",indent:1,shrink:!0},kpiIn:{font:{b:!0,sz:10,color:e.FONCE},fill:e.SAISIE,h:"left",v:"center",indent:1,shrink:!0,border:{bottom:i}},kpiS:{font:{b:!0,sz:11,color:e.FONCE},fill:e.KPI,h:"left",v:"center",indent:1},status:{font:{b:!0,sz:9.5},h:"center",v:"center",fill:e.TEINTE,border:a},ok:{font:{b:!0,sz:9,color:e.VERT},border:{bottom:i}},ko:{font:{b:!0,sz:9,color:e.ROUGE},border:{bottom:i}},warn:{font:{b:!0,sz:9,color:e.AMBRE},border:{bottom:i}}},d={ok:{color:e.VERT,fill:e.VERT_BG,b:!0},ko:{color:e.ROUGE,fill:e.ROSE,b:!0},warn:{color:e.AMBRE,fill:e.AMBRE_BG,b:!0},okT:{color:e.VERT,b:!0},koT:{color:e.ROUGE,b:!0},warnT:{color:e.AMBRE,b:!0},off:{color:"A9A9A9"}},p=()=>Uint8Array.from(atob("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"),e=>e.charCodeAt(0)),u=e=>String(e).padStart(2,"0"),m=e=>u(e.getDate())+"/"+u(e.getMonth()+1)+"/"+e.getFullYear();function f(e,t,o,n,r,s){e.set(t,o,r,s);for(let r=o+1;r<=n;r++)e.set(t,r,null,s);n>o&&e.merge(t,o,t,n)}return{K:e,S:c,DXF:d,NUM:t,NUMD:o,EUR:n,PCT:r,DATE:s,logo:p,mset:f,header:function(t,o){const n=o.lastCol,r=o.brandFrom||Math.max(1,n-1);t.image(p(),{col:1,row:1,dx:5,dy:12,w:228,h:36,name:"Logo Moore"}),t.height(1,40),f(t,1,r,n,"Moore Walcourt\n\xc9tabli le "+m(o.date||new Date),c.brand),t.set(2,1,o.title,c.title),t.height(2,24),o.subtitle&&t.set(3,1,o.subtitle,c.sub),t.height(3,16);for(let e=1;e<=n;e++)t.set(4,e,1===e&&o.note||null,c.rule);return t.height(5,8),t.opts.tab=void 0===o.tab?e.FONCE:o.tab,6},kpi:function(e,t,o){e.height(t,16),e.height(t+1,26);for(const[n,r,s,i,a]of o)f(e,t,n,r,s,c.kpiL),f(e,t+1,n,r,i,a||c.kpiV)},secTitle:function(e,t,o,n,r){for(let s=o;s<=n;s++)e.set(t,s,s===o?r:null,c.secT);e.height(t,20)},thRow:function(e,t,o,n,r){n.forEach((n,s)=>e.set(t,o+s,n,(r||1)>s?c.thl:c.th)),e.height(t,18)},statusCF:function(e,t,o,n){const r=n?[d.okT,d.koT,d.warnT]:[d.ok,d.ko,d.warn];e.cf(t,o+'="Concordant"',r[0]),e.cf(t,o+'="\xc9cart justifi\xe9"',r[0]),e.cf(t,o+'="\xc9cart \xe0 justifier"',r[1]),e.cf(t,"LEFT("+o+',11)="\xc0 compl\xe9ter"',r[2])},q:e=>"'"+e.replace(/'/g,"''")+"'",dateFr:m,dateTimeFr:e=>m(e)+" \xe0 "+u(e.getHours())+"h"+u(e.getMinutes())}})();
-
   // ---------------------------------------------------------------- client
-  const ident = document.querySelector('#user-info-details .myminfin-details-identifier');
-  const client = txt(ident && ident.querySelector(':scope > span'));
-  const bceSrc = txt(ident && ident.querySelector(':scope > div')) || txt(document.querySelector('.profil-number'));
-  const bceM = bceSrc.match(/([01]\d{3})[.\s]?(\d{3})[.\s]?(\d{3})/);
-  const bce = bceM ? `${bceM[1]}.${bceM[2]}.${bceM[3]}` : '';
+  const { client, bce } = lireClient();
   if (!client) avert.push('Aucun client sélectionné : les données sont celles du profil connecté.');
 
   // ------------------------------------------------ blocs de « Mes paiements »
@@ -116,6 +138,15 @@
     return visible(c) && c.offsetHeight > 2;
   };
   const enChargement = w => [...w.querySelectorAll('mat-spinner, mat-progress-spinner, mat-progress-bar, [role="progressbar"], .spinner-border, .spinner, .loader, .loading')].some(visible);
+  // Texte du bloc sans les messages d'information de MyMinfin (masqué : chiffres remplacés, pour le diagnostic)
+  const texteBloc = (w, masquer) => {
+    if (!w) return '';
+    const c = (corpsBloc(w) || w).cloneNode(true);
+    c.querySelectorAll('message-displayer, app-message-link, script, style').forEach(e => e.remove());
+    const t = clean(c.textContent);
+    return masquer ? t.replace(/\d/g, '9').slice(0, 240) : t;
+  };
+  const AUCUN_PAIEMENT = /\b(aucun|pas (de|encore de))\b[^.]{0,20}\bpaiement|geen (openstaande )?betaling/i;
   const BLOCS = [
     { cle: 'dettes', id: 'tax-balance', nom: 'Consulter mes dettes actuelles et remboursements',
       pret: w => w.querySelector('#taxBalance table') },
@@ -123,16 +154,20 @@
       pret: w => w.querySelector('#available-amount') &&
         (w.querySelector('provision-list table') || /pas encore de provisions|aucune provision|nog geen provisies/i.test(w.textContent)) },
     { cle: 'paiements', id: 'payments', nom: 'Gérer mes paiements en ligne',
-      pret: w => w.querySelector('app-payments-current table') },
+      pret: w => w.querySelector('app-payments-current table') || AUCUN_PAIEMENT.test(texteBloc(w)) },
   ];
   const bloc = Object.fromEntries(BLOCS.map(b => [b.cle, b]));
   const DELAI_BLOC = 20000;
+  const DELAI_ABSENT = 3000;   // d'autres blocs sont affichés depuis 3 s : celui-ci n'existe pas pour ce client
+  let premierBloc = 0;
   const preparerBloc = async b => {
     const debut = Date.now();
     let sig = '', stable = 0;
     b.clics = 0;
     for (;;) {
       const w = document.getElementById(b.id);
+      if (!premierBloc && BLOCS.some(x => document.getElementById(x.id))) premierBloc = Date.now();
+      if (!w && premierBloc && Date.now() - premierBloc > DELAI_ABSENT) { b.etat = 'absent'; break; }
       if (w) {
         b.present = true;
         if (b.ouvertAvant === undefined) b.ouvertAvant = estOuvert(w);
@@ -167,14 +202,6 @@
     const o = w && estOuvert(w) && ouvreur(w, b.via === 'fleche');
     if (o) o.click();
   });
-  // Texte du bloc sans les messages d'information de MyMinfin (masqué : chiffres remplacés, pour le diagnostic)
-  const texteBloc = (w, masquer) => {
-    if (!w) return '';
-    const c = (corpsBloc(w) || w).cloneNode(true);
-    c.querySelectorAll('message-displayer, app-message-link, script, style').forEach(e => e.remove());
-    const t = clean(c.textContent);
-    return masquer ? t.replace(/\d/g, '9').slice(0, 240) : t;
-  };
   const MSG_BLOC = {
     absent: b => `Bloc « ${b.nom} » absent de la page.`,
     ferme: b => `Bloc « ${b.nom} » : il ne s’est pas ouvert. L’ouvrir à la main, puis recliquer sur le favori.`,
@@ -202,16 +229,29 @@
   if (!dispoEl) avert.push(bloc.provisions.etat === 'vide'
     ? 'Aucun montant disponible affiché dans « Gérer mes provisions TVA » (pas de compte-provisions TVA pour ce client ?).'
     : msgBloc(bloc.provisions));
+  else if (dispo == null) avert.push('Compte-provisions : montant disponible vide dans MyMinfin (pas encore chargé ?). Recliquer sur le favori.');
   const totalProv = provisions.reduce((s, p) => s + (p.montant || 0), 0);
-  if (dispo != null && provisions.length && Math.abs(totalProv - dispo) > 0.005) {
+  const detailLu = !!provTable || Math.abs(dispo || 0) <= 0.005;   // un disponible sans liste : détail pas lu
+  if (dispo != null && !detailLu) avert.push(`Détail des provisions non lu alors que MyMinfin affiche un disponible de ${affiche(dispo)}. À vérifier dans MyMinfin.`);
+  else if (dispo != null && Math.abs(totalProv - dispo) > 0.005) {
     avert.push(`Le détail des provisions (${affiche(totalProv)}) ne correspond pas au montant disponible (${affiche(dispo)}).`);
   }
 
   // -------------------------------------- dettes actuelles et remboursements
   // Le tableau mélange dettes et remboursements (crédits TVA à rembourser) sans les distinguer à l'écran.
   // Pour les séparer, le script utilise un instant le filtre « Montant initial » (Remboursements / Dettes)
-  // de MyMinfin, puis le remet sur « Tout ». Rien d'autre n'est touché.
+  // de MyMinfin, puis le remet sur « Tout ». Rien d'autre n'est touché. Une réponse en retard ferait passer des dettes pour
+  // des remboursements : le script attend la fin des demandes de MyMinfin, et au moindre doute la nature reste inconnue.
   // Ligne TVA : « TVA (déclaration périodique) », « Taxe sur la valeur ajoutée », « BTW … », réf. VALUEADDEDTAX…
+  // Demandes de MyMinfin à son serveur : lancées depuis le début et en cours (rien n'est lu ni modifié)
+  const compterDemandes = () => {
+    const c = { lancees: 0, enCours: 0 }, envoi = XMLHttpRequest.prototype.send, fetchSite = window.fetch;
+    const debut = () => { c.lancees++; c.enCours++; }, fin = () => { c.enCours--; };
+    XMLHttpRequest.prototype.send = function (...a) { debut(); this.addEventListener('loadend', fin, { once: true }); return envoi.apply(this, a); };
+    window.fetch = function (...a) { debut(); const p = fetchSite.apply(this, a); p.then(fin, fin); return p; };
+    c.arreter = () => { XMLHttpRequest.prototype.send = envoi; window.fetch = fetchSite; };
+    return c;
+  };
   const RE_TVA = /\btva\b|\bbtw\b|valeur ajout|toegevoegde waarde|value ?added|mehrwertsteuer|\bmwst\b/i;
   const tb = document.querySelector('#taxBalance');
   const tbTable = tb && tb.querySelector('table');
@@ -229,6 +269,7 @@
     const lignesBrutes = () => [...tbTable.querySelectorAll('tbody tr')]
       .map(tr => [...tr.querySelectorAll(':scope > td')].map(txt)).filter(c => c.length >= 5);
     const cle = c => [c[iRef], c[iType], c[iEch], c[iInit]].join('|');
+    const lignes = lignesBrutes();   // lues avant de toucher au filtre
 
     const selects = [...tbTable.querySelectorAll('thead select')];
     const filtres = selects.some(s => s.selectedIndex > 0) || [...tbTable.querySelectorAll('thead input')].some(i => i.value);
@@ -236,35 +277,48 @@
 
     const selNature = selects.find(s => [...s.options].some(o => /rembours/.test(simple(o.text))) &&
                                         [...s.options].some(o => /^dettes?$/.test(simple(o.text))));
-    if (selNature && !filtres && lignesBrutes().length) {
+    if (selNature && !filtres && lignes.length) {
       const opt = re => [...selNature.options].findIndex(o => re.test(simple(o.text)));
       const iR = opt(/rembours/), iD = opt(/^dettes?$/), iTout = selNature.selectedIndex;
       const signature = () => lignesBrutes().map(cle).join('\n');
+      const depart = signature(), toutes = lignes.map(cle);
       const choisir = i => { selNature.selectedIndex = i; selNature.dispatchEvent(new Event('change', { bubbles: true })); };
-      const depart = signature();
-      let change = false;   // le filtre a-t-il réagi au moins une fois ?
-      const appliquer = async (i, delai) => {
-        const avant = signature();
+      const reseau = compterDemandes();
+      const lireFiltre = async i => {
+        const avant = signature(), deja = reseau.lancees;
         choisir(i);
-        if (await attendre(() => signature() !== avant, delai)) { change = true; await pause(200); }
+        await attendre(() => signature() !== avant || reseau.lancees > deja, 2500);
+        await attendre(() => !reseau.enCours, DELAI_BLOC);
+        await pause(200);
         return new Set(lignesBrutes().map(cle));
+      };
+      const remettreTout = async () => {
+        if (signature() === depart) { choisir(iTout); await pause(200); await attendre(() => !reseau.enCours, DELAI_BLOC); }
+        else { await lireFiltre(iTout); await attendre(() => signature() === depart, 2500); }
+      };
+      const lireNature = async () => {
+        const R = await lireFiltre(iR), D = await lireFiltre(iD);
+        await remettreTout();
+        if (!toutes.every(k => R.has(k) !== D.has(k))) return null;
+        // Tout d'un seul côté, sans demande vue : le filtre qui n'a rien donné doit encore ne rien donner
+        if (!reseau.lancees && (!R.size || !D.size)) {
+          const encore = await lireFiltre(R.size ? iD : iR);
+          await remettreTout();
+          if (encore.size) return null;
+        }
+        return new Map(toutes.map(k => [k, R.has(k) ? 'remboursement' : 'dette']));
       };
       const bl = bulle('Moore - MyMinfin : lecture des dettes et remboursements…');
       try {
-        const R = await appliquer(iR, 2500);
-        const D = await appliquer(iD, 2500);
-        await appliquer(iTout, change && signature() !== depart ? 2500 : 0);
-        const toutes = lignesBrutes().map(cle);
-        if (toutes.length && toutes.every(k => R.has(k) !== D.has(k))) {
-          nature = new Map(toutes.map(k => [k, R.has(k) ? 'remboursement' : 'dette']));
-        }
+        nature = await lireNature();
       } finally {
         if (selNature.selectedIndex !== iTout) { choisir(iTout); await pause(500); }
+        reseau.arreter();
         bl.remove();
       }
     }
 
-    lignesBrutes().forEach(c => {
+    lignes.forEach(c => {
       const solde = montant(c[iSolde]);
       const initial = montant(c[iInit]);
       dettes.push({
@@ -294,9 +348,8 @@
   // Nature inconnue (filtre inutilisable) : traitée prudemment comme une dette, avec un point d'attention
   const dettesTVA = lignesTVA.filter(d => d.nature !== 'remboursement');
   const rembTVA = lignesTVA.filter(d => d.nature === 'remboursement');
-  // v1.4.2 : crédit TVA déjà sur le compte-provisions. MyMinfin peut montrer un même crédit TVA à la fois parmi les
-  // provisions (compris dans le montant disponible) et parmi les remboursements TVA (exemple signalé le 14/11/2026 : deux
-  // crédits comptés deux fois dans la position nette). Un remboursement TVA du même montant (au cent) qu'une provision
+  // Crédit TVA déjà sur le compte-provisions. MyMinfin peut montrer un même crédit TVA à la fois parmi les
+  // provisions (compris dans le montant disponible) et parmi les remboursements TVA. Un remboursement TVA du même montant (au cent) qu'une provision
   // est marqué « en provision » : compté une seule fois, dans le disponible, et signalé dans les points d'attention.
   // Chaque provision ne sert qu'une fois ; remboursements à venir d'abord, puis ceux à l'échéance passée.
   const rembEnProvision = [];
@@ -332,12 +385,15 @@
   // Dettes échues (échéance passée, nature confirmée par le filtre) : à régulariser
   const echues = l => l.filter(d => d.nature === 'dette' && triDate(d.echeance) !== '99999999' && triDate(d.echeance) < aujourdhui);
   const tvaEchues = echues(dettesTVA), autresEchues = echues(autresDettes);
+  // Art. 91, par. 1er, du Code de la TVA : intérêts réclamés à partir de 5 EUR par mois, soit une dette de 750 EUR au taux
+  // minimum (8 % l'an, montant arrondi à la dizaine inférieure). Même règle que la Fiche TVA.
+  const interets = tvaEchues.some(d => Math.floor(Math.round((d.reste || 0) * 100) / 1000) * 10 >= 750);
   if (tvaEchues.length || autresEchues.length) {
     const ancienne = tvaEchues.map(d => d.echeance).sort((a, b) => triDate(a).localeCompare(triDate(b)))[0];
     avert.push('Dettes échues non soldées : ' + [
       tvaEchues.length && `TVA ${affiche(somme(tvaEchues))} (${tvaEchues.length}, la plus ancienne au ${ancienne})`,
       autresEchues.length && `hors TVA ${affiche(somme(autresEchues))} (${autresEchues.length})`,
-    ].filter(Boolean).join(' ; ') + ' : des intérêts de retard courent.');
+    ].filter(Boolean).join(' ; ') + (interets ? '. Des intérêts de retard courent sur la TVA.' : '.'));
   }
   // Provisions disponibles et dettes TVA ouvertes en même temps : paiement peut-être pas encore affecté à sa dette
   if (dispo > 0.005 && totalTVA > 0.005 && !natureInconnue) {
@@ -350,15 +406,16 @@
     });
   }
   // Blocs lus même sans le tableau attendu (pas de provisions, aucune dette)
-  if (dispoEl && bloc.provisions.etat === 'vide') bloc.provisions.etat = 'lu';
+  if (dispo != null && detailLu && bloc.provisions.etat === 'vide') bloc.provisions.etat = 'lu';
   if (dettesLues && bloc.dettes.etat === 'vide') bloc.dettes.etat = 'lu';
 
   // ---------------------------------------------------- paiements en attente
   const attenteTable = document.querySelector('app-payments-current table') || document.querySelector('#payments table');
-  const attente = lireMatTable(attenteTable);
+  // bloc lu sans tableau : MyMinfin écrit qu'il n'y a aucun paiement
+  const attente = lireMatTable(attenteTable) || (bloc.paiements.etat === 'lu' ? { entetes: [], lignes: [] } : null);
   const nbAttente = attente ? attente.lignes.length : null;
   if (attenteTable && bloc.paiements.etat === 'vide') bloc.paiements.etat = 'lu';
-  if (!attenteTable && bloc.paiements.present) avert.push(msgBloc(bloc.paiements) + ' Paiements en attente non lus.');
+  if (!attente && bloc.paiements.present) avert.push(msgBloc(bloc.paiements) + ' Paiements en attente non lus.');
 
   // État des blocs pour le diagnostic (relevé avant de refermer les blocs ouverts par le script)
   const etatBlocs = BLOCS.map(b => {
@@ -381,7 +438,7 @@
   const rienLu = !dispoEl && !dettesLues;
   const nl = v => (dettesLues ? xlNombre(v) : 'non lu');
   const L = [];
-  L.push(`MyMinfin – compte-provisions, dettes et remboursements TVA\t(Moore - Outils ${VERSION})`);
+  L.push(`MyMinfin - compte-provisions, dettes et remboursements TVA\t(Moore - Outils, MyMinfin v${VERSION})`);
   L.push(`Client\t${xlTexte(client || '(non sélectionné)')}`);
   L.push(`N° entreprise\t${xlTexte(bce)}`);
   L.push(`Consulté le\t${consulte}`);
@@ -401,7 +458,7 @@
   if (!dettes.length) L.push(dettesLues ? (infoDettes || '(aucune ligne)') : '(tableau non lu)');
   L.push(`Total dettes TVA à payer${natureInconnue ? ' (nature non déterminée)' : ''}\t${nl(totalTVA)}`);
   L.push(`Total remboursements TVA à venir\t${nl(somme(rembAVenir))}`);
-  L.push(`Total remboursements TVA – échéance passée\t${nl(somme(rembPasses))}`);
+  L.push(`Total remboursements TVA - échéance passée\t${nl(somme(rembPasses))}`);
   if (rembEnProvision.length) L.push(`Remboursements TVA déjà sur le compte-provisions (comptés dans le disponible)\t${nl(somme(rembEnProvision))}`);
   if (autresDettes.length) L.push(`Total autres dettes (hors TVA)\t${nl(somme(autresDettes))}`);
   if (autresRemb.length) L.push(`Total autres remboursements (hors TVA)\t${nl(somme(autresRemb))}`);
@@ -427,13 +484,13 @@
   // Diagnostic sans montants ni chiffres
   const diag = JSON.stringify({
     script: VERSION, page: location.pathname,
-    trouve: { client: !!ident, montantDisponible: !!dispoEl, detailProvisions: !!provTable, dettes: !!tbTable, dettesLues, paiements: !!attenteTable },
+    trouve: { client: !!client, montantDisponible: !!dispoEl, detailProvisions: !!provTable, dettes: !!tbTable, dettesLues, paiements: !!attente },
     blocsLus: etatBlocs,
     blocs: [...document.querySelectorAll('.fragment-wrapper[id]')].map(e => e.id),
     titres: [...document.querySelectorAll('h2')].map(txt).slice(0, 15),
   }, null, 2);
 
-  window.__mmf = { detail, ligne, entete, diag, donnees: { client, bce, dispo, provisions, dettes, dettesLues, totalTVA, rembAVenir: somme(rembAVenir), rembPasses: somme(rembPasses), rembEnProvision: somme(rembEnProvision), majSPF, avert, blocs: etatBlocs } };
+  window.__mmf = { detail, donnees: { client, bce, dispo, provisions, dettes, dettesLues, totalTVA, rembAVenir: somme(rembAVenir), rembPasses: somme(rembPasses), rembEnProvision: somme(rembEnProvision), majSPF, avert, blocs: etatBlocs } };
 
   // ------------------------------------------------------- Excel du détail
   const isoDe = fr => { const m = String(fr || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
@@ -444,11 +501,11 @@
     const nomClient = client || 'Client MyMinfin';
     const bceNum = bce.replace(/\./g, '');
     const sep = '   ·   ';
-    const outil = 'Compte-provisions MyMinfin ' + VERSION;
-    const wb = new XL.Workbook({ title: 'Compte-provisions TVA — ' + nomClient, creator: 'Moore Walcourt — ' + outil });
+    const outil = 'Compte-provisions MyMinfin v' + VERSION;
+    const wb = new XL.Workbook({ title: 'Compte-provisions TVA - ' + nomClient, creator: 'Moore Walcourt - ' + outil });
     // Marqué pour Excel comme les fichiers du favori Moore - Odoo (propriétés MW_…)
     Object.entries({
-      MW_Outil: 'COMPTE-PROVISIONS-TVA', MW_Version: VERSION.replace(/^v/, ''), MW_Societe: nomClient,
+      MW_Outil: 'COMPTE-PROVISIONS-TVA', MW_Version: VERSION, MW_Societe: nomClient,
       MW_TVA: bceNum ? 'BE' + bceNum : '', MW_NumEntreprise: bceNum, MW_Source: 'MYMINFIN',
       MW_Consulte: jourISO, MW_DonneesSPF: isoDe(majSPF),
     }).forEach(([k, v]) => wb.prop(k, v));
@@ -481,7 +538,7 @@
     secTitle(F, r, 1, 8, 'Compte-provisions TVA'); r++;
     thRow(F, r, 1, ['Référence', 'Type', 'Nature', 'Date valeur', '', '', 'Montant disponible', ''], 2); r++;
     const p0 = r;
-    if (!provisions.length) { ligneVide(r); mset(F, r, 1, 6, dispoEl ? 'Aucune provision.' : 'Compte-provisions non lu (voir les points d’attention).', st.tdGris); r++; }
+    if (!provisions.length) { ligneVide(r); mset(F, r, 1, 6, dispo != null && detailLu ? 'Aucune provision.' : 'Détail des provisions non lu (voir les points d’attention).', st.tdGris); r++; }
     provisions.forEach(p => {
       cel(r, 1, p.reference === '-' ? '' : p.reference); cel(r, 2, p.type); cel(r, 3, 'Provision', Object.assign({}, st.tdGris, { h: 'center' }));
       cel(r, 4, date(p.dateValeur), st.date); cel(r, 5, null); cel(r, 6, null); cel(r, 7, p.montant, st.num); cel(r, 8, null);
@@ -493,7 +550,7 @@
     mset(F, r, 1, 6, 'Montant disponible affiché par MyMinfin', st.td);
     F.set(r, 7, dispo != null ? dispo : 'non lu', dispo != null ? st.num : nonLu); F.set(r, 8, null, st.td);
     const rDispo = r; r++;
-    mset(F, r, 1, 6, 'Écart (total des provisions − montant disponible)', st.tdB);
+    mset(F, r, 1, 6, 'Écart (total des provisions - montant disponible)', st.tdB);
     F.set(r, 7, { f: `ROUND(G${rTotProv}-G${rDispo},2)` }, st.numB);
     if (dispo != null) {
       F.set(r, 8, { f: `IF(ABS(G${r})<0.005,"Concordant","Écart à justifier")` }, st.status);
@@ -512,7 +569,7 @@
     // Nature : « Dette TVA », « Remboursement TVA », « Dette », « Remboursement » (« ? » si non distinguée).
     // Les totaux se basent sur cette colonne : la corriger à la main met les totaux à jour.
     const vc = s => Object.assign({}, s, { v: 'center' });
-    const [tdV, tdcV, dateV, numV] = [st.td, st.tdc, st.date, st.num].map(vc);
+    const [tdcV, dateV, numV] = [st.tdc, st.date, st.num].map(vc);
     const typeV = Object.assign({}, st.td, { v: 'center', wrap: true });
     const refV = Object.assign({}, st.td, { v: 'center', shrink: true });   // longues références (VALUEADDEDTAXMERGED)
     dettes.forEach(d => {
@@ -535,7 +592,7 @@
       ['Dettes TVA à payer', `SUMIFS(${G},${C},"Dette TVA")+SUMIFS(${G},${C},"~? TVA")`],
       ['Remboursements TVA à venir' + (rembSansDate.length ? ' (y compris sans date)' : ''),
         `SUMIFS(${G},${C},"Remboursement TVA",${D},">="&${JOUR})+SUMIFS(${G},${C},"Remboursement TVA",${D},"")`],
-      ['Remboursements TVA – échéance passée (à rapprocher de la banque)', `SUMIFS(${G},${C},"Remboursement TVA",${D},"<"&${JOUR})`],
+      ['Remboursements TVA - échéance passée (à rapprocher de la banque)', `SUMIFS(${G},${C},"Remboursement TVA",${D},"<"&${JOUR})`],
       ['Autres dettes (hors TVA)', `SUMIFS(${G},${C},"Dette")+SUMIFS(${G},${C},"~?")`],
       ['Autres remboursements (hors TVA)', `SUMIFS(${G},${C},"Remboursement")`],
     ];
@@ -589,14 +646,14 @@
       [5, 6, 'REMBOURSEMENTS TVA À VENIR', dettesLues ? { f: `G${rTot[1]}` } : 'non lu'],
       [7, 8, 'POSITION NETTE', dispo != null && dettesLues ? { f: 'A10+E10-C10' } : 'non calculée'],
     ]);
-    mset(F, 11, 1, 8, 'Position nette = disponible + remboursements TVA à venir − dettes TVA à payer (positive : en faveur du client) ; ' +
+    mset(F, 11, 1, 8, 'Position nette = disponible + remboursements TVA à venir - dettes TVA à payer (positive : en faveur du client) ; ' +
       'un remboursement déjà sur le compte-provisions n’est compté qu’une fois.', st.noteL);
     F.height(11, 14); F.height(12, 6);
     // Noms des montants clés, pour les reprendre ailleurs (fiche TVA, tableau de suivi…)
     wb.defineName('MW_CP_Consulte', F.name, JOUR).defineName('MW_CP_Disponible', F.name, `$G$${rDispo}`)
       .defineName('MW_CP_DettesTVA', F.name, `$G$${rTot[0]}`).defineName('MW_CP_RembAVenir', F.name, `$G$${rTot[1]}`)
       .defineName('MW_CP_RembEchus', F.name, `$G$${rTot[2]}`);
-    F.print({ area: `$A$1:$H$${rFin}`, footer: pied, mid: 'Compte-provisions TVA — ' + MS.dateFr(now) });
+    F.print({ area: `$A$1:$H$${rFin}`, footer: pied, mid: 'Compte-provisions TVA - ' + MS.dateFr(now) });
 
     // Onglet Extraction (traçabilité, comme les concordances)
     X.width(1, 30); X.width(2, 100);
@@ -605,7 +662,7 @@
     const infos = [
       ['Société', nomClient],
       ['N° d’entreprise', bce || ''],
-      ['Source', 'MyMinfin — Mes paiements : « Gérer mes provisions TVA » et « Consulter mes dettes actuelles et remboursements »'],
+      ['Source', 'MyMinfin - Mes paiements : « Gérer mes provisions TVA » et « Consulter mes dettes actuelles et remboursements »'],
       ['Date de consultation', MS.dateTimeFr(now)],
       ['Données SPF à jour au', majSPF || 'non indiqué par MyMinfin'],
       ['Dettes et remboursements', !dettesLues ? 'Non lus (voir les points d’attention)'
@@ -615,12 +672,12 @@
       ['Blocs MyMinfin', etatBlocs.map(e => `${BLOCS.find(b => b.id === e.bloc).nom} : ${ETAT_FR[e.etat] || e.etat}` +
         (e.ouvertParLeFavori ? ' (ouvert puis refermé par le favori)' : '')).join(' ; ')],
       ['Lecture', 'Lecture seule : aucune donnée n’est modifiée dans MyMinfin'],
-      ['Outil', outil + ' — Moore Walcourt'],
+      ['Outil', outil + ' - Moore Walcourt'],
       ['Dossier DIA', 'à compléter depuis DIA (Excel, onglet Moore - Outils)'],
     ];
     infos.forEach(([k, v], i) => { X.set(7 + i, 1, k, st.keyL); X.set(7 + i, 2, v, st.tdWrap); });
     wb.defineName('MW_DossierDIA', X.name, '$B$' + (7 + infos.length - 1));
-    X.print({ landscape: true, footer: pied, mid: 'Compte-provisions TVA — extraction' });
+    X.print({ landscape: true, footer: pied, mid: 'Compte-provisions TVA - extraction' });
     return wb.build();
   };
   const telechargerExcel = async () => {
@@ -666,7 +723,7 @@
     // 1. Compte-provisions
     const prov = provisions.map(pv => `<tr><td>${esc(pv.type)}</td><td>${esc(pv.reference === '-' ? '' : pv.reference)}</td>` +
       `<td>${esc(pv.dateValeur)}</td><td class="r">${mt(pv.montant)}</td></tr>`).join('') ||
-      ligneVide(4, dispoEl ? 'Aucune provision.' : 'Compte-provisions non lu.');
+      ligneVide(4, dispo != null && detailLu ? 'Aucune provision.' : 'Détail des provisions non lu.');
     const pastille = dispo == null ? '<span class="pill">Non contrôlé</span>'
       : ecart === 0 ? '<span class="pill ok">Concordant</span>' : '<span class="pill ko">Écart à justifier</span>';
     // 2. Synthèse
@@ -675,13 +732,13 @@
       kv(`Dettes TVA à payer ${n(dettesTVA)}`, affiche(totalTVA), totalTVA > 0.005 ? 'ko' : ''),
       plusAncienne ? kv('Plus ancienne échéance (dette TVA)', plusAncienne) : '',
       kv(`Remboursements TVA à venir ${n(rembAVenir)}${rembSansDate.length ? ` <span class="gris">dont ${rembSansDate.length} sans date</span>` : ''}`, affiche(sommeAVenir)),
-      kv(`Remboursements TVA – échéance passée ${n(rembPasses)}<br><span class="gris">à rapprocher de la banque</span>`, affiche(somme(rembPasses))),
+      kv(`Remboursements TVA - échéance passée ${n(rembPasses)}<br><span class="gris">à rapprocher de la banque</span>`, affiche(somme(rembPasses))),
       rembEnProvision.length ? kv(`Remboursements TVA déjà sur le compte-provisions ${n(rembEnProvision)}<br><span class="gris">compris dans le disponible</span>`,
         affiche(somme(rembEnProvision))) : '',
       autresDettes.length ? kv(`Autres dettes, hors TVA ${n(autresDettes)}`, affiche(somme(autresDettes))) : '',
       autresRemb.length ? kv(`Autres remboursements, hors TVA ${n(autresRemb)}`, affiche(somme(autresRemb))) : '',
     ].join('')) + kv('Paiements en attente', nbAttente == null ? 'non lus' : nbAttente ? String(nbAttente) : 'aucun') +
-      kv('Données SPF à jour au', majSPF || '—');
+      kv('Données SPF à jour au', majSPF || '-');
     // 3. Dettes et remboursements
     const lignesDettes = dettes.map(d => {
       const st = statutDe(d);
@@ -751,7 +808,7 @@
     const h2 = t => `<h2><span class="num">${++num}.</span>${esc(t)}</h2>`;
     return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(titre)}</title><style>${css}</style></head><body>
 <table class="page"><thead><tr><td><div class="m-haut"></div></td></tr></thead>
-<tfoot><tr><td><div class="pied"><span>Moore Walcourt · ${esc(nomClient)}</span><span>Compte-provisions TVA — ${esc(MS.dateFr(now))}</span><span>MyMinfin, lecture seule · ${esc(VERSION)}</span></div></td></tr></tfoot>
+<tfoot><tr><td><div class="pied"><span>Moore Walcourt · ${esc(nomClient)}</span><span>Compte-provisions TVA - ${esc(MS.dateFr(now))}</span><span>MyMinfin, lecture seule · v${esc(VERSION)}</span></div></td></tr></tfoot>
 <tbody><tr><td>
 <div class="tete"><div><img class="logo" src="${logo}" alt="MOORE"><h1>Compte-provisions TVA</h1>
 <div class="sous">${esc(nomClient)}${bce ? ' · BCE ' + esc(bce) : ''}</div></div>
@@ -759,7 +816,7 @@
 <div class="regle">Extraction MyMinfin (Mes paiements) du ${esc(etabli)}${majSPF ? ' · données SPF à jour au ' + esc(majSPF) : ''} · lecture seule</div>
 <div class="etat ${etat[0]}">${esc(etat[1])}</div>
 <div class="kpis">${kpi('DISPONIBLE · COMPTE-PROVISIONS', dispo != null ? affiche(dispo) : 'non lu')}${kpi('DETTES TVA À PAYER', dettesLues ? affiche(totalTVA) : 'non lu', dettesLues && totalTVA > 0.005 ? 'ko' : '')}${kpi('REMBOURSEMENTS TVA À VENIR', dettesLues ? affiche(sommeAVenir) : 'non lu')}${kpi('POSITION NETTE', position != null ? affiche(position) : 'non calculée', position == null ? '' : position < -0.005 ? 'ko' : 'ok')}</div>
-<p class="note">Position nette = disponible + remboursements TVA à venir − dettes TVA à payer (positive : en faveur du client) ; un remboursement déjà sur le compte-provisions n’est compté qu’une fois.</p>
+<p class="note">Position nette = disponible + remboursements TVA à venir - dettes TVA à payer (positive : en faveur du client) ; un remboursement déjà sur le compte-provisions n’est compté qu’une fois.</p>
 <div class="deux"><div>${h2('Compte-provisions TVA')}
 <table class="t"><thead><tr><th>Type</th><th>Référence</th><th>Date valeur</th><th class="r">Disponible</th></tr></thead><tbody>${prov}
 <tr class="tot"><td colspan="3">Total des provisions</td><td class="r">${mt(totalProv)}</td></tr>
@@ -793,22 +850,11 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     document.title = titre;
     f.contentWindow.addEventListener('afterprint', remettre);
     f.contentWindow.focus();
-    (window.__mmfImprimer || (w => w.print()))(f.contentWindow);
+    f.contentWindow.print();
     setTimeout(remettre, 60000);
     return titre + '.pdf';
   };
   window.__mmf.pdf = construirePDF;
-
-  // ----------------------------------------------------------------- copie
-  const copier = async texte => {
-    try { await navigator.clipboard.writeText(texte); return true; } catch (e) { /* repli ci-dessous */ }
-    const ta = document.createElement('textarea');
-    ta.value = texte; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-    document.body.appendChild(ta); ta.select();
-    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* ignore */ }
-    ta.remove(); return ok;
-  };
-  try { if (typeof copy === 'function') copy(reconnu && !rienLu ? detail : diag); } catch (e) { /* hors console */ }
 
   // --------------------------------------------------------------- panneau
   document.getElementById(HOST_ID)?.remove();
@@ -816,32 +862,20 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   host.id = HOST_ID;
   host.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647';
   const root = host.attachShadow({ mode: 'open' });
-  const h = (tag, cls, texte) => { const e = document.createElement(tag); if (cls) e.className = cls; if (texte != null) e.textContent = texte; return e; };
   const style = h('style');
-  style.textContent = `
-    .card{width:370px;font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#370D25;background:#fff;
-          border:1px solid #E2E2E2;border-radius:10px;box-shadow:0 8px 28px rgba(55,13,37,.18);overflow:hidden}
-    .top{display:flex;align-items:center;justify-content:space-between;background:#370D25;color:#fff;padding:9px 12px}
-    .top b{font-size:13px}.top span{opacity:.75;font-size:11px;margin-left:6px}
-    .x{all:unset;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;color:#fff}
-    .body{padding:12px}
-    .client{font-weight:600;font-size:14px}.bce{color:#707070;font-size:12px;margin-bottom:10px}
+  style.textContent = STYLE_PANNEAU + `
+    .card{width:370px}
+    .bce{color:#707070;font-size:12px;margin-bottom:10px}
     .kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid #F5F5F5}
     .kv span:first-child{color:#707070}.kv span:last-child{font-variant-numeric:tabular-nums;font-weight:600;text-align:right;white-space:nowrap}
-    .warn{margin-top:10px;background:#fff7e6;border:1px solid #f3d08a;border-radius:6px;padding:8px 10px;color:#6b4a00;font-size:12px}
-    .warn div+div{margin-top:4px}
     .err{background:#fad3d1;border-color:#f2b8b5;color:#7a1c1c}
     .btns{display:flex;flex-direction:column;gap:6px;margin-top:12px}
-    button.b{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;padding:8px 10px;border-radius:6px;
-             border:1px solid #370D25;color:#370D25;font-weight:600}
-    button.b.p{background:#370D25;color:#fff}
     .duo{display:flex;gap:6px}.duo button.b{flex:1 1 0;min-width:0}
     button.b:hover{filter:brightness(1.08)}
-    .note{margin-top:8px;color:#707070;font-size:11px}
     .note a.diag{color:#707070;text-decoration:underline;cursor:pointer}`;
   const card = h('div', 'card');
   const top = h('div', 'top');
-  const t = h('div'); t.append(h('b', null, 'Moore - Outils'), h('span', null, `MyMinfin · compte-provisions ${VERSION}`));
+  const t = h('div'); t.append(h('b', null, 'Moore - Outils'), h('span', null, `MyMinfin · compte-provisions v${VERSION}`));
   const x = h('button', 'x', '×'); x.title = 'Fermer'; x.onclick = () => host.remove();
   top.append(t, x);
   const body = h('div', 'body');
@@ -850,29 +884,29 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   if (reconnu && !rienLu) {
     kv('Disponible sur le compte-provisions', dispo != null ? affiche(dispo) : 'non lu');
     if (!dettesLues) kv('Dettes et remboursements', 'non lus');
-    else kv(natureInconnue ? `Montants TVA – nature non déterminée (${dettesTVA.length})` : `Dettes TVA à payer (${dettesTVA.length})`,
+    else kv(natureInconnue ? `Montants TVA - nature non déterminée (${dettesTVA.length})` : `Dettes TVA à payer (${dettesTVA.length})`,
             dettesTVA.length ? affiche(totalTVA) : 'aucune');
     if (plusAncienne) kv('Plus ancienne échéance (dette TVA)', plusAncienne);
     if (rembAVenir.length) kv(`Remboursements TVA à venir (${rembAVenir.length}${rembSansDate.length ? `, dont ${rembSansDate.length} sans date` : ''})`, affiche(somme(rembAVenir)));
-    if (rembPasses.length) kv(`Remboursements TVA – échéance passée (${rembPasses.length})`, affiche(somme(rembPasses)));
+    if (rembPasses.length) kv(`Remboursements TVA - échéance passée (${rembPasses.length})`, affiche(somme(rembPasses)));
     if (rembEnProvision.length) kv(`Remboursements TVA déjà sur le compte-provisions (${rembEnProvision.length})`, affiche(somme(rembEnProvision)));
     if (autresDettes.length) kv(`Autres dettes, hors TVA (${autresDettes.length})`, affiche(somme(autresDettes)));
     if (autresRemb.length) kv(`Autres remboursements, hors TVA (${autresRemb.length})`, affiche(somme(autresRemb)));
     if (nbAttente != null) kv('Paiements en attente', nbAttente ? String(nbAttente) : 'aucun');
-    kv('Données SPF à jour au', majSPF || '—');
+    kv('Données SPF à jour au', majSPF || '-');
   }
   if (avert.length || !reconnu || rienLu) {
     const w = h('div', reconnu && !rienLu ? 'warn' : 'warn err');
-    (!reconnu ? ['Page non reconnue : ouvre MyMinfin > Mes paiements pour le client, puis relance le script.',
-                 'Si le problème persiste, clique « Copier le diagnostic » et envoie-le à Queenie (aucun montant dedans).']
-      : rienLu ? avert.concat('Rien n’a pu être lu. Si le problème persiste, clique « Copier le diagnostic » et envoie-le à Queenie (aucun montant dedans).')
+    (!reconnu ? ['Page non reconnue : ouvrez MyMinfin > Mes paiements pour le client, puis recliquez sur le favori.',
+                 'Si le problème persiste, cliquez sur « Copier le diagnostic » et envoyez-le à votre référent (aucun montant dedans).']
+      : rienLu ? avert.concat('Rien n’a pu être lu. Si le problème persiste, cliquez sur « Copier le diagnostic » et envoyez-le à votre référent (aucun montant dedans).')
       : avert).forEach(a => w.append(h('div', null, '• ' + a)));
     body.append(w);
   }
   const btns = h('div', 'btns');
   const bouton = (label, texte, principal) => {
     const b = h('button', principal ? 'b p' : 'b', label);
-    b.onclick = async () => { const ok = await copier(texte); b.textContent = ok ? 'Copié ✓' : 'Copie impossible — voir console'; if (!ok) console.log(texte); setTimeout(() => (b.textContent = label), 1600); };
+    b.onclick = async () => { const ok = await copier(texte); b.textContent = ok ? 'Copié ✓' : 'Copie impossible - voir console'; if (!ok) console.log(texte); setTimeout(() => (b.textContent = label), 1600); };
     btns.append(b);
   };
   if (reconnu && !rienLu) {
@@ -911,70 +945,35 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   if (reconnu && !rienLu) {
     const lien = h('a', 'diag', 'Copier le diagnostic');
     lien.href = '#';
-    lien.onclick = async e => { e.preventDefault(); const ok = await copier(diag); lien.textContent = ok ? 'Diagnostic copié ✓' : 'Copie impossible — voir console'; if (!ok) console.log(diag); setTimeout(() => (lien.textContent = 'Copier le diagnostic'), 1600); };
+    lien.onclick = async e => { e.preventDefault(); const ok = await copier(diag); lien.textContent = ok ? 'Diagnostic copié ✓' : 'Copie impossible - voir console'; if (!ok) console.log(diag); setTimeout(() => (lien.textContent = 'Copier le diagnostic'), 1600); };
     note.append(lien);
   }
   body.append(btns, note);
   card.append(top, body);
   root.append(style, card);
   document.body.appendChild(host);
-
-  console.log(`%cMoore - Outils · MyMinfin compte-provisions ${VERSION}`, 'font-weight:bold');
-  console.log(reconnu && !rienLu ? '✔ Détail copié dans le presse-papiers (Ctrl+V dans Excel).' : '✖ Rien de lisible — diagnostic copié.');
-  if (avert.length) console.warn(avert.join('\n'));
-}
+  }
 
   function outilDocuments() {
-  'use strict';
-  const VERSION = 'v1.4';
+  // Panneau d'un clic précédent encore ouvert : le fermer avant d'écouter MyMinfin, sinon il débranche l'écoute du nouveau
+  if (window.__mmfDocs) window.__mmfDocs.fermer();
+
   const HOST_ID = 'moore-mmf-documents';
 
   const CONFIG = {
-    FORMAT_NOM: '{client} - {date} - {titre}',   // fichiers séparés ; champs : {client} {bce} {date} {titre} {onglet}
-    FORMAT_NOM_ZIP: '{date} - {titre}',          // fichiers dans le ZIP (le client est dans le nom du ZIP)
     PAUSE_MS: 1200,                               // pause entre deux documents (fichiers séparés)
     PAUSE_MS_ZIP: 500,                            // pause entre deux documents (ZIP)
-    MODE_RAPIDE: true,                            // appels directs à MyMinfin quand c'est possible
     PARALLELE: 3,                                 // documents demandés en même temps (ZIP, mode rapide)
     PAUSE_RAPIDE_FICHIERS_MS: 300,                // pause entre deux fichiers séparés (mode rapide)
     DELAI_MAX_MS: 20000,                          // attente maximale par document
   };
 
-  if (window.__mmfDocs && window.__mmfDocs.enCours) {
-    console.warn('Un téléchargement MyMinfin est déjà en cours dans cet onglet.');
-    return;
-  }
-
   // ---------------------------------------------------------------- outils
-  const clean = s => String(s ?? '').replace(/[\s  ]+/g, ' ').trim();
-  const txt = el => (el ? clean(el.innerText || el.textContent) : '');
-  const simple = s => clean(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const pause = ms => new Promise(r => setTimeout(r, ms));
-  const attendre = async (test, ms, pas = 100) => {
-    const fin = Date.now() + ms;
-    for (;;) { const v = test(); if (v) return v; if (Date.now() > fin) return null; await pause(pas); }
-  };
-
-  const MOIS = [/^jan/, /^f.{0,2}v|^feb/, /^mar|^maa/, /^av|^apr/, /^ma[iy]|^mei/, /^juin|^jun/,
-                /^juil|^jul/, /^ao|^aug/, /^sep/, /^oct|^okt/, /^nov/, /^d.{0,2}c/];
-  const dateISO = s => {
-    const t = simple(s);
-    let m = t.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
-    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-    m = t.match(/(\d{1,2})(?:er)?\s+(\S+)\s+(\d{4})/);
-    if (!m) return '';
-    const i = MOIS.findIndex(re => re.test(m[2]));
-    return i < 0 ? '' : `${m[3]}-${String(i + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  };
+  const dateISO = s => { const d = jourMoisAn(s); return d ? d.reverse().join('-') : ''; };
   const isoVersFR = d => (d ? d.split('-').reverse().join('/') : '');
   const nettoyerNom = s => clean(s).replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-').replace(/[. ]+$/, '').slice(0, 150).trim();
 
-  // ---------------------------------------------------------------- client
-  const ident = document.querySelector('#user-info-details .myminfin-details-identifier');
-  const client = txt(ident && ident.querySelector(':scope > span'));
-  const bceSrc = txt(ident && ident.querySelector(':scope > div')) || txt(document.querySelector('.profil-number'));
-  const bceM = bceSrc.match(/([01]\d{3})[.\s]?(\d{3})[.\s]?(\d{3})/);
-  const bce = bceM ? `${bceM[1]}.${bceM[2]}.${bceM[3]}` : '';
+  let { client, bce } = lireClient();   // relu avec la liste : on peut changer de client sans fermer le panneau
 
   // -------------------------------------------------- lecture des documents
   const ongletActif = () => txt(document.querySelector('a.mdc-tab--active .mdc-tab__text-label, a.mdc-tab--active')) || '';
@@ -983,26 +982,24 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     if (!boutons.length) boutons = [...document.querySelectorAll('button[aria-label="actions-menu"]')];
     return [...new Set(boutons)].filter(b => b.closest('tr') && !b.closest('#' + HOST_ID));
   };
+  // Nom encore libre : « nom », sinon « nom (2) »...
+  const unique = (nom, ens) => {
+    if (ens.has(nom.toLowerCase())) { let k = 2; while (ens.has(`${nom} (${k})`.toLowerCase())) k++; nom = `${nom} (${k})`; }
+    ens.add(nom.toLowerCase());
+    return nom;
+  };
   const lireDocuments = () => {
     const boutons = lireBoutons();
-    const onglet = ongletActif();
     const vus = new Set(), vusZip = new Set();
-    const unique = (nom, ens) => {
-      if (ens.has(nom.toLowerCase())) { let k = 2; while (ens.has(`${nom} (${k})`.toLowerCase())) k++; nom = `${nom} (${k})`; }
-      ens.add(nom.toLowerCase());
-      return nom;
-    };
-    const former = (format, titre, date) => nettoyerNom(format
-      .replace('{client}', client || 'MyMinfin').replace('{bce}', bce)
-      .replace('{date}', date || 'sans date').replace('{titre}', titre).replace('{onglet}', onglet));
     return boutons.map((btn, i) => {
       const tr = btn.closest('tr');
       const cellules = [...tr.querySelectorAll(':scope > td')].map(txt).filter(Boolean);
       const titre = txt(tr.querySelector('[class*="column-documentTitle"], [class*="column-NAME"]')) || cellules[0] || `Document ${i + 1}`;
       const dateTxt = txt(tr.querySelector('[class*="column-documentDate"], [class*="column-DATE"]')) || cellules.find(c => /\d{4}/.test(c)) || '';
       const date = dateISO(dateTxt);
-      const nom = unique(former(CONFIG.FORMAT_NOM, titre, date), vus);
-      const nomZip = unique(former(CONFIG.FORMAT_NOM_ZIP, titre, date), vusZip);
+      const court = `${date || 'sans date'} - ${titre}`;           // dans le ZIP : le client est dans le nom du ZIP
+      const nom = unique(nettoyerNom(`${client || 'MyMinfin'} - ${court}`), vus);
+      const nomZip = unique(nettoyerNom(court), vusZip);
       return { i, btn, titre, date, nom, nomZip, statut: '', detail: '', fichier: '' };
     });
   };
@@ -1019,7 +1016,7 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     fetch: window.fetch,
   };
   const diag = { menus: new Set(), methodes: {}, reseau: new Set(), erreurs: [], ouvertures: new Set(),
-                 appels: new Map(), ongletAuChargement: '', sondes: null };
+                 appels: new Map(), ongletAuChargement: '' };
   let cap = null;   // document en cours de capture
   // Mode rapide : en-têtes et listes vus dans les appels de MyMinfin (en mémoire seulement, jamais copiés)
   const rapide = { entetes: null, base: '', listes: new Map(), corpsListe: null, listeRecue: 0 };
@@ -1046,16 +1043,12 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   };
   const memeOrigine = u => { try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; } };
 
-  const enregistrerURL = (url, nom) => {
+  const enregistrerBlob = (blob, nom) => {
+    const url = orig.createURL.call(URL, blob);
     const a = document.createElement('a');
     a.href = url; a.download = nom; a.style.display = 'none';
     document.body.appendChild(a); orig.aClick.call(a);
-    setTimeout(() => a.remove(), 2000);
-  };
-  const enregistrerBlob = (blob, nom) => {
-    const url = orig.createURL.call(URL, blob);
-    enregistrerURL(url, nom);
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 60000);
   };
 
   const terminer = (c, methode, fichier, blob) => {
@@ -1070,9 +1063,19 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     diag.erreurs.push(raison);
     c.resoudre({ ok: false, raison });
   };
+  // Message d'erreur reçu à la place du document (MyMinfin peut le renvoyer avec un statut « 200 ») : raison du refus, ou ''
+  const SESSION = 'session MyMinfin expirée';
+  const refus = async (blob, nomServeur) => {
+    const debut = await blob.slice(0, 1024).text();
+    if (/json/i.test(blob.type) || /^\s*\{\s*"/.test(debut)) return /"sessionExpired"\s*:\s*true/.test(debut) ? SESSION : 'MyMinfin a répondu un message au lieu du document';
+    return (/pdf/i.test(blob.type) || /\.pdf$/i.test(nomServeur || '')) && !debut.includes('%PDF') ? 'le fichier reçu n’est pas un PDF' : '';
+  };
   // Le fichier est récupéré : gardé pour le ZIP, ou enregistré tout de suite sous son nouveau nom
-  const livrer = (c, blob, nomServeur, methode) => {
-    if (!c || c.fini) return;
+  const livrer = async (c, blob, nomServeur, methode) => {
+    if (!c || c.fini || c.recu) return;
+    c.recu = true;
+    const raison = await refus(blob, nomServeur);
+    if (raison) { echouer(c, raison); return; }
     const nom = c.base + extension(nomServeur, blob.type);
     if (c.mode === 'zip') terminer(c, methode, nom, blob);
     else { enregistrerBlob(blob, nom); terminer(c, methode, nom); }
@@ -1090,9 +1093,7 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   const prendreURL = (c, u) => {
     if (/^(blob|data):/i.test(u)) {
       const blob = c.blobs.get(u);
-      if (blob) livrer(c, blob, '', 'ouverture');
-      else if (c.mode === 'zip') recupererURL(c, u);
-      else { const nom = c.base + extension('', ''); enregistrerURL(u, nom); terminer(c, 'ouverture', nom); }
+      if (blob) livrer(c, blob, '', 'ouverture'); else recupererURL(c, u);
       return true;
     }
     if (memeOrigine(u)) { recupererURL(c, new URL(u, location.href).href); return true; }
@@ -1115,10 +1116,8 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     const href = a.href;
     if (/^(blob|data):/i.test(href)) {
       const blob = c.blobs.get(href);
-      if (blob) { livrer(c, blob, a.download, 'lien'); return true; }          // clic d'origine remplacé
-      if (c.mode === 'zip') { recupererURL(c, href, a.download); return true; }
-      const nom = c.base + extension(a.download, '');
-      a.download = nom; terminer(c, 'lien', nom); return false;               // clic d'origine conservé, renommé
+      if (blob) livrer(c, blob, a.download, 'lien'); else recupererURL(c, href, a.download);
+      return true;                                                             // clic d'origine remplacé
     }
     if (/^https?:/i.test(href) && memeOrigine(href) && (a.hasAttribute('download') || a.target === '_blank')) {
       recupererURL(c, href, a.download); return true;
@@ -1225,24 +1224,6 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     XMLHttpRequest.prototype.send = orig.xhrSend;
     window.fetch = orig.fetch;
   };
-  // Relit les listes de documents déjà demandées par MyMinfin (GET, lecture seule) pour en décrire la forme
-  const sonder = async () => {
-    const adresses = [...new Set(performance.getEntriesByType('resource')
-      .filter(e => /xmlhttprequest|fetch/.test(e.initiatorType) && /\/myminfin-rest\/documents\//.test(e.name) && !/download|getextension/i.test(e.name))
-      .map(e => e.name))].slice(0, 8);
-    const res = [];
-    for (const u of adresses) {
-      try {
-        const r = await orig.fetch.call(window, u, { credentials: 'include', headers: { Accept: 'application/json' } });
-        const type = (r.headers.get('content-type') || '').split(';')[0];
-        const sonde = { adresse: 'GET ' + masquerURL(u), statut: r.status, type };
-        if (/json/.test(type)) { try { sonde.forme = formeJSON(await r.json()); } catch (e) { sonde.forme = 'illisible'; } }
-        res.push(sonde);
-      } catch (e) { res.push({ adresse: masquerURL(u), erreur: e.message }); }
-    }
-    return res;
-  };
-
   // ---------------------------------------------------------- mode rapide
   // MyMinfin décrit chaque document (titre, dates, clé) dans la liste qu'il charge, puis demande le
   // fichier avec la clé du document. Le mode rapide refait ces appels avec les mêmes en-têtes.
@@ -1299,6 +1280,12 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     fermerMenus();
     return !!rapide.entetes;
   };
+  // Réponse JSON de MyMinfin (null : refus) ; session expirée : arrêt
+  const lireJSON = async r => {
+    const j = /json/i.test(r.headers.get('content-type') || '') ? await r.json() : null;
+    if (j && j.sessionExpired) throw new Error(SESSION);
+    return r.ok ? j : null;
+  };
   // Liste des documents de l'onglet : celle vue passer, sinon redemandée à MyMinfin
   const listePourOnglet = async lignes => {
     const onglet = ongletActif();
@@ -1308,17 +1295,15 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     const corps = [];
     if (rapide.corpsListe) corps.push(rapide.corpsListe);
     let pro = null;
-    try { const r = await appelDocs('isProEnabled'); if (r.ok) pro = await r.json(); } catch (e) { /* ignore */ }
+    try { pro = await lireJSON(await appelDocs('isProEnabled')); } catch (e) { if (e.message === SESSION) throw e; }
     corps.push(JSON.stringify({ proProfile: pro === true }), JSON.stringify({ proProfile: pro !== true }));
     for (const c of [...new Set(corps)]) {
       if (score === lignes.length) break;
       try {
-        const r = await appelDocs('cdis-no-actions', c);
-        if (!r.ok) continue;
-        const liste = extraireDocs(await r.json());
+        const liste = extraireDocs(await lireJSON(await appelDocs('cdis-no-actions', c)));
         const sc = associer(liste, lignes).size;
         if (sc > score) { score = sc; meilleure = liste; }
-      } catch (e) { /* essai suivant */ }
+      } catch (e) { if (e.message === SESSION) throw e; /* sinon, essai suivant */ }
     }
     rapide.listes.set(onglet, meilleure);
     return meilleure;
@@ -1329,13 +1314,17 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     if (!r.ok || /json|html/i.test(type)) {
       let raison = 'HTTP ' + r.status;
       if (/json/i.test(type)) {
-        try { const j = await r.json(); if (j && j.sessionExpired) raison = 'session MyMinfin expirée'; else if (j && j.error) raison = 'refus de MyMinfin'; } catch (e) { /* ignore */ }
+        try { const j = await r.json(); if (j && j.sessionExpired) raison = SESSION; else if (j && j.error) raison = 'refus de MyMinfin'; } catch (e) { /* ignore */ }
       }
       throw new Error(raison);
     }
     const buf = await r.arrayBuffer();
     if (!buf.byteLength) throw new Error('fichier vide');
-    return { blob: new Blob([buf], { type: type || doc.mimeType || 'application/pdf' }), nomServeur: nomContentDisposition(r.headers.get('content-disposition')) };
+    const blob = new Blob([buf], { type: type || doc.mimeType || 'application/pdf' });
+    const nomServeur = nomContentDisposition(r.headers.get('content-disposition'));
+    const raison = await refus(blob, nomServeur);
+    if (raison) throw new Error(raison);
+    return { blob, nomServeur };
   };
 
   const installer = () => {
@@ -1392,11 +1381,11 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   const traiter = async (d, mode) => {
     fermerMenus();
     await attendre(() => panneauxMenu().length === 0, 1500);
-    if (!d.btn.isConnected) return { ok: false, raison: 'liste modifiée : clique « Actualiser la liste »' };
+    if (!d.btn.isConnected) return { ok: false, raison: 'liste modifiée : cliquez sur « Actualiser la liste »' };
     d.btn.scrollIntoView({ block: 'center' });
     const c = { base: mode === 'zip' ? d.nomZip : d.nom, mode, fini: false, blobs: new Map() };
     c.promesse = new Promise(r => (c.resoudre = r));
-    c.minuteur = setTimeout(() => echouer(c, 'aucun téléchargement détecté (vérifie quand même le dossier Téléchargements)'), CONFIG.DELAI_MAX_MS);
+    c.minuteur = setTimeout(() => echouer(c, 'aucun téléchargement détecté (vérifiez quand même le dossier Téléchargements)'), CONFIG.DELAI_MAX_MS);
     cap = c;
     try {
       d.btn.click();
@@ -1448,18 +1437,10 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   host.id = HOST_ID;
   host.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647';
   const root = host.attachShadow({ mode: 'open' });
-  const h = (tag, cls, texte) => { const e = document.createElement(tag); if (cls) e.className = cls; if (texte != null) e.textContent = texte; return e; };
   const style = h('style');
-  style.textContent = `
-    .card{width:430px;font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#370D25;background:#fff;
-          border:1px solid #E2E2E2;border-radius:10px;box-shadow:0 8px 28px rgba(55,13,37,.18);overflow:hidden}
-    .top{display:flex;align-items:center;justify-content:space-between;background:#370D25;color:#fff;padding:9px 12px}
-    .top b{font-size:13px}.top span{opacity:.75;font-size:11px;margin-left:6px}
-    .x{all:unset;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;color:#fff}
-    .body{padding:12px}
-    .client{font-weight:600;font-size:14px}.sub{color:#707070;font-size:12px}
-    .warn{margin-top:8px;background:#fff7e6;border:1px solid #f3d08a;border-radius:6px;padding:7px 10px;color:#6b4a00;font-size:12px}
-    .warn div+div{margin-top:3px}
+  style.textContent = STYLE_PANNEAU + `
+    .card{width:430px}
+    .sub{color:#707070;font-size:12px}
     .tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:10px 0 6px;font-size:12px}
     .tools a{color:#370D25;cursor:pointer;text-decoration:underline;white-space:nowrap}
     .tools .n{margin-left:auto;color:#707070;white-space:nowrap}
@@ -1479,14 +1460,12 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     .s{text-align:center}.s.ok{color:#1a7f37}.s.ko{color:#E2231A}.s.run{color:#b26a00}
     .prog{margin-top:8px;font-size:12px;color:#707070;min-height:16px}
     .btns{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-    button.b{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;padding:8px 10px;border-radius:6px;
-             border:1px solid #370D25;color:#370D25;font-weight:600;flex:1 1 auto}
-    button.b.p{background:#370D25;color:#fff}button.b.stop{background:#E2231A;border-color:#E2231A;color:#fff}
-    button.b[disabled]{opacity:.45;cursor:default}
-    .note{margin-top:8px;color:#707070;font-size:11px}`;
+    button.b{flex:1 1 auto}
+    button.b.stop{background:#E2231A;border-color:#E2231A;color:#fff}
+    button.b[disabled]{opacity:.45;cursor:default}`;
   const card = h('div', 'card');
   const top = h('div', 'top');
-  const tt = h('div'); tt.append(h('b', null, 'Moore - Outils'), h('span', null, `MyMinfin · documents ${VERSION}`));
+  const tt = h('div'); tt.append(h('b', null, 'Moore - Outils'), h('span', null, `MyMinfin · documents v${VERSION}`));
   const x = h('button', 'x', '×'); x.title = 'Fermer';
   top.append(tt, x);
   const body = h('div', 'body');
@@ -1520,9 +1499,9 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   root.append(style, card);
   document.body.appendChild(host);
 
-  let docs = [];
+  let docs = [], annexes = [];   // annexes : pièces jointes demandées par le dernier téléchargement
   let arret = false;
-  const etat = window.__mmfDocs = { enCours: false, docs: () => docs, diag: () => diagTexte() };
+  const etat = window.__mmfDocs = { enCours: false };
 
   // Filtre : seuls les documents filtrés sont affichés et téléchargés ; les cases restent modifiables
   let filtre = { annees: new Set(), du: '', au: '' };
@@ -1579,7 +1558,7 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
       d.cb = cb;
       d.cellStatut = h('span', 's ' + d.statut, SYMB[d.statut]);
       d.cellStatut.title = d.detail;
-      r.append(cb, h('span', 'd', isoVersFR(d.date) || '—'), h('span', 't', d.titre), d.cellStatut);
+      r.append(cb, h('span', 'd', isoVersFR(d.date) || '-'), h('span', 't', d.titre), d.cellStatut);
       liste.append(r);
     });
     majCompteur();
@@ -1592,10 +1571,12 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   const signatureDOM = () => {
     const b = lireBoutons();
     const ligne = i => (b[i] ? txt(b[i].closest('tr')).slice(0, 80) : '');
-    return [ongletActif(), b.length, ligne(0), ligne(b.length - 1)].join('|');
+    return [lireClient().client, ongletActif(), b.length, ligne(0), ligne(b.length - 1)].join('|');
   };
   const charger = () => {
+    ({ client, bce } = lireClient());
     docs = lireDocuments().map(d => ({ ...d, coche: true }));
+    annexes = [];
     const onglet = ongletActif();
     signatureListe = signatureDOM(); signatureVue = ''; listeVue = Date.now();
     diag.ongletAuChargement = onglet;
@@ -1606,7 +1587,7 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     if (!/documents/i.test(location.pathname)) avert.push('Cette page n’est pas « Mes documents ».');
     if (document.querySelector('mat-paginator, .mat-mdc-paginator')) avert.push('Liste paginée : seule la page affichée est prise en compte.');
     const repliees = [...document.querySelectorAll('tr.mat-table-item-row:not(.no-expand)')].length;
-    if (repliees) avert.push(`${repliees} ligne(s) dépliable(s) : déplie-les puis « Actualiser la liste » pour inclure leurs pièces.`);
+    if (repliees) avert.push(`${repliees} ligne(s) dépliable(s) : dépliez-les, puis cliquez sur « Actualiser la liste » pour inclure leurs pièces.`);
     avertBox.replaceChildren(...avert.map(a => h('div', null, '• ' + a)));
     avertBox.style.display = avert.length ? '' : 'none';
     filtre = { annees: new Set(listeAnnees()), du: '', au: '' };
@@ -1614,8 +1595,10 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     rafraichir();
   };
 
+  const reserve = d => (d.sansAnnexes ? ' (pièces jointes non vérifiées)' : '');
   const journalTexte = () => ['N°\tDate\tDocument\tFichier\tStatut']
-    .concat(docs.filter(d => d.statut).map(d => [d.i + 1, isoVersFR(d.date), d.titre, d.fichier, d.statut === 'ok' ? 'téléchargé' : d.detail].join('\t')))
+    .concat(docs.concat(annexes).filter(d => d.statut).sort((x, y) => x.i - y.i)
+      .map(d => [d.i + 1, isoVersFR(d.date), d.titre, d.fichier, d.statut === 'ok' ? 'téléchargé' + reserve(d) : d.detail].join('\t')))
     .join('\n');
   const diagTexte = () => JSON.stringify({
     script: VERSION, page: location.pathname,
@@ -1625,28 +1608,17 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     ouvertures: [...diag.ouvertures],
     pendantTelechargement: [...diag.reseau].slice(0, 40),
     appels: [...diag.appels.values()].slice(-40),
-    rapide: { actif: CONFIG.MODE_RAPIDE, entetes: rapide.entetes ? Object.keys(rapide.entetes) : 'pas encore vus',
+    rapide: { entetes: rapide.entetes ? Object.keys(rapide.entetes) : 'pas encore vus',
               listes: [...rapide.listes].map(([o, l]) => `${o} : ${l.length} document(s)`) },
-    sondes: diag.sondes || 'non faites',
     // Adresses appelées par MyMinfin depuis l'ouverture de la page (sans numéros ni valeurs)
     api: [...new Set(performance.getEntriesByType('resource')
       .filter(e => /xmlhttprequest|fetch/.test(e.initiatorType)).map(e => masquerURL(e.name)).filter(Boolean))].slice(-60),
   }, null, 2);
-  const copier = async texte => {
-    try { await navigator.clipboard.writeText(texte); return true; } catch (e) { /* repli */ }
-    const ta = document.createElement('textarea');
-    ta.value = texte; ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-    document.body.appendChild(ta); ta.select();
-    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* ignore */ }
-    ta.remove(); return ok;
-  };
   const boutonCopie = (b, f) => { const lib = b.textContent; b.onclick = async () => { const ok = await copier(f()); b.textContent = ok ? 'Copié ✓' : 'Voir console'; if (!ok) console.log(f()); setTimeout(() => (b.textContent = lib), 1600); }; };
   boutonCopie(bJournal, journalTexte);
   lienDiag.onclick = async () => {
     if (lienDiag.dataset.occupe) return;
     lienDiag.dataset.occupe = '1';
-    lienDiag.textContent = 'Diagnostic en cours…';
-    if (!diag.sondes) diag.sondes = await sonder();
     const texte = diagTexte();
     const ok = await copier(texte);
     if (!ok) console.log(texte);
@@ -1666,15 +1638,10 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     if (sig === signatureListe && rapide.listeRecue <= listeVue) { signatureVue = ''; return; }
     if (sig === signatureVue) charger(); else signatureVue = sig;
   }, 700);
-  x.onclick = () => { arret = true; if (!etat.enCours) { clearInterval(surveillance); desinstaller(); arreterReseau(); host.remove(); } };
+  etat.fermer = () => { clearInterval(surveillance); desinstaller(); arreterReseau(); host.remove(); };
+  x.onclick = () => { arret = true; if (!etat.enCours) etat.fermer(); };
 
   // ------------------------------------------------------------------- ZIP
-  const TABLE_CRC = (() => {
-    const t = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
-    return t;
-  })();
-  const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = TABLE_CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const aujourdhuiISO = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
   const dateDOS = iso => {
     const [y, m, d] = (iso || aujourdhuiISO()).split('-').map(Number);
@@ -1688,7 +1655,7 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     for (const f of fichiers) {
       const data = new Uint8Array(await f.blob.arrayBuffer());
       const nom = enc.encode(f.nom);
-      const crc = crc32(data);
+      const crc = XL.crc32(data);
       const { date, heure } = dateDOS(f.date);
       const lh = new DataView(new ArrayBuffer(30));
       lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
@@ -1722,107 +1689,134 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     return '﻿' + [['Date', 'Document', 'Fichier dans le ZIP', 'Statut'].map(q).join(';')]
       .concat(lot.map(d => [isoVersFR(d.date), d.titre, d.statut === 'ok' ? d.fichier : '',
-                            d.statut === 'ok' ? 'OK' : (d.detail || 'non traité')].map(q).join(';')))
+                            d.statut === 'ok' ? 'OK' + reserve(d) : (d.detail || 'non traité')].map(q).join(';')))
       .join('\r\n');
   };
 
   // ------------------------------------------------------------ lancement
   let boutonActif = null;
+  let cause = '';   // arrêt décidé par le favori : session expirée, client changé (vide : arrêt demandé par l'utilisateur)
+  const arreter = raison => { arret = true; cause = cause || raison; };
   const lancer = async (mode, bouton) => {
+    if (lireClient().client !== client) {
+      charger();
+      prog.textContent = 'Client changé dans MyMinfin : la liste a été relue. Vérifiez-la, puis recommencez.';
+      return;
+    }
     const aFaire = visibles().filter(d => d.coche);
     if (!aFaire.length) return;
-    etat.enCours = true; arret = false; boutonActif = bouton;
+    etat.enCours = true; arret = false; cause = ''; annexes = []; boutonActif = bouton;
     inDu.disabled = inAu.disabled = true;
     bouton.textContent = 'Arrêter'; bouton.className = 'b stop';
     (bouton === bZip ? bFichiers : bZip).style.display = 'none';
     bJournal.style.display = 'none';
-    aFaire.forEach(d => { d.fichier = ''; statut(d, '', ''); });
+    aFaire.forEach(d => { d.fichier = ''; d.sansAnnexes = false; statut(d, '', ''); });
     installer();
-    const fichiers = [], annexes = [];
+    const fichiers = [];
     let ok = 0, ko = 0, infoZip = '', rapides = 0;
     const pageDepart = location.pathname;
-    // Fichier reçu en mode rapide : rangé pour le ZIP ou enregistré tout de suite
-    const recevoir = (d, blob, nomServeur, suffixe = '', ordre2 = 0) => {
-      const nom = (mode === 'zip' ? d.nomZip : d.nom) + suffixe + extension(nomServeur, blob.type);
+    const nomDe = d => (mode === 'zip' ? d.nomZip : d.nom);
+    const noms = new Set(aFaire.map(d => nomDe(d).toLowerCase()));   // pièces jointes : jamais deux fois le même nom
+    const clientChange = () => { const c = lireClient().client; return !!c && c !== client; };
+    // Fichier reçu : rangé pour le ZIP ou enregistré tout de suite
+    const recevoir = (d, base, blob, nomServeur, ordre2 = 0) => {
+      const nom = base + extension(nomServeur, blob.type);
       if (mode === 'zip') fichiers.push({ nom, blob, date: d.date, ordre: d.i, ordre2 });
       else enregistrerBlob(blob, nom);
       return nom;
     };
+    // Pièces jointes d'un document de la liste de MyMinfin ; un échec est compté et écrit dans la liste et le journal
+    const recevoirAnnexes = async (d, doc) => {
+      for (const [k, enfant] of (Array.isArray(doc.children) ? doc.children : []).entries()) {
+        if (!enfant || !enfant.documentKey) continue;
+        const titre = enfant.documentTitle || `annexe ${k + 1}`;
+        const a = { i: d.i, date: d.date, titre: `${d.titre} - ${titre}`, fichier: '', statut: 'ko', detail: '' };
+        annexes.push(a);
+        try {
+          if (cause) throw new Error(cause);
+          const f = await telechargerDirect(enfant);
+          a.fichier = recevoir(d, unique(`${nomDe(d)} - ${nettoyerNom(titre)}`, noms), f.blob, f.nomServeur, k + 1);
+          a.statut = 'ok';
+        } catch (e) {
+          if (e.message === SESSION) arreter(SESSION);
+          a.detail = 'pièce jointe : ' + e.message;
+        }
+      }
+    };
     const resultat = (d, r) => {
-      if (r.ok) { ok++; d.fichier = r.fichier; statut(d, 'ok', r.fichier); }
+      if (r.ok) { ok++; d.fichier = r.fichier; statut(d, 'ok', r.fichier + reserve(d)); }
       else { ko++; statut(d, 'ko', r.raison); }
     };
     try {
       let file = [...aFaire];
+      let assoc = new Map();   // document du panneau -> document de la liste de MyMinfin
       // 1. Mode rapide
-      if (CONFIG.MODE_RAPIDE && !arret) {
-        prog.textContent = 'Préparation du mode rapide…';
-        try {
-          if (await apprendreEntetes(file[0])) {
-            prog.textContent = 'Lecture de la liste MyMinfin…';
-            const assoc = associer(await listePourOnglet(docs), file);
-            const lot = file.filter(d => assoc.has(d));
-            const secours = [];
-            let fait = 0;
-            const travailleur = async () => {
-              while (lot.length && !arret) {
-                const d = lot.shift();
-                statut(d, 'run', 'mode rapide');
-                try {
-                  const doc = assoc.get(d);
-                  const f = await telechargerDirect(doc);
-                  const nom = recevoir(d, f.blob, f.nomServeur);
-                  // Pièces jointes du document
-                  for (const [k, enfant] of (Array.isArray(doc.children) ? doc.children : []).entries()) {
-                    if (!enfant || !enfant.documentKey) continue;
-                    const titreE = enfant.documentTitle || `annexe ${k + 1}`;
-                    try {
-                      const fe = await telechargerDirect(enfant);
-                      annexes.push({ date: d.date, titre: `${d.titre} — ${titreE}`, statut: 'ok',
-                                     fichier: recevoir(d, fe.blob, fe.nomServeur, ' - ' + nettoyerNom(titreE), k + 1) });
-                    } catch (e) { annexes.push({ date: d.date, titre: `${d.titre} — ${titreE}`, statut: 'ko', detail: 'pièce jointe : ' + e.message }); }
-                  }
-                  rapides++;
-                  resultat(d, { ok: true, fichier: nom });
-                } catch (e) {
-                  if (/session/i.test(e.message)) { arret = true; diag.erreurs.push('mode rapide : ' + e.message); }
-                  else diag.erreurs.push('mode rapide : ' + e.message + ' (repris par le menu)');
-                  statut(d, '', '');
-                  secours.push(d);
-                }
-                fait++;
-                prog.textContent = `Mode rapide : ${fait} / ${assoc.size}`;
-                if (mode === 'fichiers') await pause(CONFIG.PAUSE_RAPIDE_FICHIERS_MS);
+      prog.textContent = 'Préparation du mode rapide…';
+      try {
+        if (await apprendreEntetes(file[0])) {
+          prog.textContent = 'Lecture de la liste MyMinfin…';
+          assoc = associer(await listePourOnglet(docs), docs);
+          const lot = file.filter(d => assoc.has(d)), total = lot.length;
+          const secours = [];
+          let fait = 0;
+          const travailleur = async () => {
+            while (lot.length && !arret) {
+              if (clientChange()) { arreter('client changé dans MyMinfin'); break; }
+              const d = lot.shift();
+              statut(d, 'run', 'mode rapide');
+              try {
+                const doc = assoc.get(d);
+                const f = await telechargerDirect(doc);
+                const nom = recevoir(d, nomDe(d), f.blob, f.nomServeur);
+                await recevoirAnnexes(d, doc);
+                rapides++;
+                resultat(d, { ok: true, fichier: nom });
+              } catch (e) {
+                if (e.message === SESSION) arreter(SESSION);
+                diag.erreurs.push('mode rapide : ' + e.message + (arret ? '' : ' (repris par le menu)'));
+                statut(d, '', '');
+                secours.push(d);
               }
-            };
-            await Promise.all(Array.from({ length: mode === 'zip' ? CONFIG.PARALLELE : 1 }, travailleur));
-            if (rapides) diag.methodes.rapide = (diag.methodes.rapide || 0) + rapides;
-            // Restent : documents absents de la liste, échecs du mode rapide (et non traités si arrêt)
-            file = file.filter(d => !assoc.has(d)).concat(secours, lot).sort((x, y) => x.i - y.i);
-          }
-        } catch (e) { diag.erreurs.push('mode rapide indisponible : ' + e.message); }
+              fait++;
+              prog.textContent = `Mode rapide : ${fait} / ${total}`;
+              if (mode === 'fichiers') await pause(CONFIG.PAUSE_RAPIDE_FICHIERS_MS);
+            }
+          };
+          await Promise.all(Array.from({ length: mode === 'zip' ? CONFIG.PARALLELE : 1 }, travailleur));
+          if (rapides) diag.methodes.rapide = (diag.methodes.rapide || 0) + rapides;
+          // Restent : documents absents de la liste, échecs du mode rapide (et non traités si arrêt)
+          file = file.filter(d => !assoc.has(d)).concat(secours, lot).sort((x, y) => x.i - y.i);
+        }
+      } catch (e) {
+        if (e.message === SESSION) arreter(SESSION);
+        diag.erreurs.push('mode rapide indisponible : ' + e.message);
       }
       // 2. Menu « ⋮ », un document à la fois
       const t1 = Date.now();
       for (const [k, d] of file.entries()) {
+        if (!arret && clientChange()) arreter('client changé dans MyMinfin');
         if (arret) break;
-        if (d.statut === 'ok') continue;
         const reste = k ? Math.ceil(((Date.now() - t1) / k) * (file.length - k) / 60000) : null;
-        prog.textContent = `${k + 1} / ${file.length} — ${d.titre}` + (reste ? ` (≈ ${reste} min restante${reste > 1 ? 's' : ''})` : '');
+        prog.textContent = `${k + 1} / ${file.length} - ${d.titre}` + (reste ? ` (≈ ${reste} min restante${reste > 1 ? 's' : ''})` : '');
         statut(d, 'run');
         let r;
         try {
           r = await traiter(d, mode);
           // Second essai automatique : la première ouverture d'un menu échoue parfois (actions encore en chargement)
-          if (!r.ok && !arret && !/^MyMinfin (ouvre|a ouvert)|liste modifi/.test(r.raison)) {
+          if (!r.ok && !arret && r.raison !== SESSION && !/^MyMinfin (ouvre|a ouvert)|liste modifi/.test(r.raison)) {
             statut(d, 'run', '2e essai');
             await pause(800);
             r = await traiter(d, mode);
             if (r.ok) diag.methodes['réussi au 2e essai'] = (diag.methodes['réussi au 2e essai'] || 0) + 1;
-            else r.raison += ' (2 essais)';
+            else if (r.raison !== SESSION) r.raison += ' (2 essais)';
           }
         } catch (e) { r = { ok: false, raison: 'erreur : ' + e.message }; diag.erreurs.push(r.raison); }
-        if (r.ok && mode === 'zip') fichiers.push({ nom: r.fichier, blob: r.blob, date: d.date, ordre: d.i, ordre2: 0 });
+        if (r.raison === SESSION) arreter(SESSION);
+        if (r.ok) {
+          if (mode === 'zip') fichiers.push({ nom: r.fichier, blob: r.blob, date: d.date, ordre: d.i, ordre2: 0 });
+          // le menu ne donne que le document : ses pièces jointes viennent de la liste, si elle le connaît
+          if (assoc.has(d)) await recevoirAnnexes(d, assoc.get(d)); else d.sansAnnexes = true;
+        }
         resultat(d, r);
         if (location.pathname !== pageDepart) arret = true;   // MyMinfin a quitté la liste : on s'arrête
         if (k < file.length - 1 && !arret) await pause(mode === 'zip' ? CONFIG.PAUSE_MS_ZIP : CONFIG.PAUSE_MS);
@@ -1830,6 +1824,8 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
     } finally {
       desinstaller();
       cap = null;
+      const restants = aFaire.filter(d => !d.statut);
+      if (cause) restants.forEach(d => statut(d, 'ko', 'non téléchargé : ' + cause));
       if (mode === 'zip' && fichiers.length) {
         prog.textContent = `Création du ZIP (${fichiers.length} fichier(s))…`;
         fichiers.sort((x, y) => x.ordre - y.ordre || x.ordre2 - y.ordre2);
@@ -1838,9 +1834,9 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
           const zip = await creerZip(fichiers.concat([{ nom: '_Liste des documents.csv', blob: csv, date: '' }]));
           const nom = nomDuZip();
           enregistrerBlob(zip, nom);
-          infoZip = ` — ZIP « ${nom} » (${(zip.size / 1048576).toFixed(1).replace('.', ',')} Mo)`;
+          infoZip = ` - ZIP « ${nom} » (${(zip.size / 1048576).toFixed(1).replace('.', ',')} Mo)`;
         } catch (e) {
-          infoZip = ' — ZIP impossible : ' + e.message;
+          infoZip = ' - ZIP impossible : ' + e.message;
           diag.erreurs.push('zip : ' + e.message);
         }
       }
@@ -1850,13 +1846,16 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
       bZip.style.display = bFichiers.style.display = '';
       majCompteur();
       bJournal.style.display = '';
-      prog.textContent = (arret ? 'Arrêté. ' : 'Terminé. ') +
+      const annexesOk = annexes.filter(a => a.statut === 'ok').length, sansAnnexes = aFaire.filter(d => d.sansAnnexes).length;
+      prog.textContent = (cause ? `Arrêté : ${cause}. ` : arret ? 'Arrêté. ' : 'Terminé. ') +
         `${ok} ${mode === 'zip' ? 'document(s) mis dans le ZIP' : 'téléchargé(s)'}` +
         (rapides ? ` (dont ${rapides} en mode rapide)` : '') +
-        (annexes.length ? `, ${annexes.filter(x => x.statut === 'ok').length} pièce(s) jointe(s)` : '') +
-        (ko ? `, ${ko} en erreur (survole ✖ pour le détail)` : '') + infoZip + '.';
-      console.log(`MyMinfin documents : ${ok} récupéré(s), ${ko} en erreur.${infoZip}`);
-      if (ko) console.warn('Diagnostic (sans données personnelles) : lien « Copier le diagnostic » du panneau.');
+        (annexesOk ? `, ${annexesOk} pièce(s) jointe(s)` : '') +
+        (annexes.length > annexesOk ? `, ${annexes.length - annexesOk} pièce(s) jointe(s) en erreur (voir ${mode === 'zip' ? 'la liste du ZIP ou ' : ''}« Copier le journal »)` : '') +
+        (ko ? `, ${ko} en erreur (passez la souris sur ✖ pour le détail)` : '') +
+        (restants.length ? `, ${restants.length} non téléchargé(s)` : '') +
+        (sansAnnexes ? `, pièces jointes non vérifiées pour ${sansAnnexes} document(s)` : '') + infoZip + '.' +
+        (cause === SESSION ? ' Reconnectez-vous à MyMinfin, choisissez de nouveau le client, puis relancez.' : cause ? ' Vérifiez le client, puis relancez.' : '');
     }
   };
   const surClic = (mode, bouton) => () => {
@@ -1868,20 +1867,12 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
 
   ecouterReseau();
   charger();
-  console.log(`%cMoore - Outils · MyMinfin documents ${VERSION}`, 'font-weight:bold');
-  console.log(`${docs.length} document(s) trouvé(s). Choisis-les dans le panneau en haut à droite.`);
-}
+  }
 
   // --------------------------------------------------------------- routeur
-  const pause = ms => new Promise(r => setTimeout(r, ms));
-  const attendre = async (test, ms) => {
-    const fin = Date.now() + ms;
-    for (;;) { const v = test(); if (v) return v; if (Date.now() > fin) return null; await pause(150); }
-  };
-  const txt = el => (el ? String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : '');
-
-  if (!/(^|\.)minfin\.fgov\.be$/i.test(location.hostname)) {
-    alert('Moore - MyMinfin : ouvrez MyMinfin (connecté, client sélectionné) avant de cliquer sur le favori.');
+  // Ailleurs que dans MyMinfin (Intervat, Biztax, autre site) : ne jamais quitter la page, une déclaration peut y être en cours
+  if (!/(^|\.)minfin\.fgov\.be$/i.test(location.hostname) || !/^\/myminfin-web\//i.test(location.pathname)) {
+    alert('Moore - MyMinfin : ouvrez MyMinfin dans un autre onglet (connecté, client sélectionné), puis cliquez sur le favori.');
     return;
   }
 
@@ -1902,36 +1893,30 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
   };
   const surPage = k => location.pathname.includes(PAGES[k].chemin);
 
-  // Petit message pendant que MyMinfin finit de charger la page
-  const bulle = texte => {
-    const d = document.createElement('div');
-    d.textContent = texte;
-    d.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;background:#370D25;color:#fff;' +
-      'font:600 13px/1.4 system-ui,Segoe UI,Arial,sans-serif;padding:10px 14px;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25)';
-    document.body.appendChild(d);
-    return d;
-  };
-
   const lancer = async k => {
     if (k === 'documents' && window.__mmfDocs && window.__mmfDocs.enCours) {
       alert('Moore - MyMinfin : un téléchargement est déjà en cours dans cet onglet.');
       return;
     }
-    const p = PAGES[k];
-    if (!p.pret()) {
-      const b = bulle(`Moore - MyMinfin : chargement de « ${p.nom} »…`);
-      await attendre(p.pret, 12000);
-      b.remove();
-    }
-    await p.outil();
+    if (window.__mmfLecture) return;   // double-clic : une lecture est déjà en cours, deux se gêneraient
+    window.__mmfLecture = true;
+    try {
+      const p = PAGES[k];
+      if (!p.pret()) {
+        const b = bulle(`Moore - MyMinfin : chargement de « ${p.nom} »…`);
+        await attendre(p.pret, 12000);
+        b.remove();
+      }
+      await p.outil();
+    } finally { window.__mmfLecture = false; }
   };
 
   // Fenêtre de choix (ailleurs dans MyMinfin)
   const choisirOutil = () => new Promise(resolve => {
-    const ident = document.querySelector('#user-info-details .myminfin-details-identifier');
-    const client = txt(ident && ident.querySelector(':scope > span'));
-    const bce = (txt(ident && ident.querySelector(':scope > div')).match(/[01]\d{3}\.?\d{3}\.?\d{3}/) || [''])[0];
+    const { client, bce } = lireClient();
+    document.getElementById('moore-mmf-choix')?.remove();
     const host = document.createElement('div');
+    host.id = 'moore-mmf-choix';
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483647';
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
@@ -1951,7 +1936,7 @@ ${avert.length ? h2('Points d’attention') + '<ul class="alertes">' + avert.map
         <header><h1 id="t">Moore - MyMinfin<small></small></h1><button class="x" title="Fermer" aria-label="Fermer">×</button></header>
         <div class="body"><p class="intro"></p>
           <button type="button" class="outil" data-k="paiements">Compte-provisions et dettes TVA<span>Mes paiements · lecture seule, export vers Excel</span></button>
-          <button type="button" class="outil" data-k="documents">Télécharger les documents<span>Mes documents · sélection, un document à la fois, fichiers renommés</span></button>
+          <button type="button" class="outil" data-k="documents">Télécharger les documents<span>Mes documents · un ZIP avec la liste, ou des fichiers séparés</span></button>
         </div>
         <footer>Le favori ouvre la page MyMinfin choisie puis l’outil. Rien n’est modifié dans MyMinfin.</footer>
       </div></div>`;
